@@ -4,6 +4,14 @@
     "reason": "a repo-level artifact (ADR or CONTEXT.md), not something a PR diff shows going wrong"
   },
   {
+    "match": "docs/adr/",
+    "reason": "a repo-level artifact, not something a PR diff shows going wrong; same as the CONTEXT.md rule above"
+  },
+  {
+    "match": "needs no ADRs",
+    "reason": "an exemption from the ADR rule; no diff can violate it"
+  },
+  {
     "match": "Pure code lives where the repo's",
     "reason": "its tool half (pureCorePaths) is tested by the eslint fixtures; placement alone is a repo decision"
   },
