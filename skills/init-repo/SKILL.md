@@ -10,7 +10,7 @@ Every `tool` rule in CODING_STANDARDS.md counts as `review` until a repo wires i
 ## Workflow
 
 1. **Survey.** New or existing repo? Read `package.json`, configs, `.github/workflows/`, `CODING_STANDARDS.md`, `CONTEXT.md`. Existing repo: run `pnpm exec repo-checks audit` if the dep is already there; otherwise list which template files already exist.
-2. **Fit check.** Ask the 6 Architecture fit-check questions from CODING_STANDARDS.md (one AskUserQuestion batch; skip ones the code answers). The first yes picks the shape. Fill `CONTEXT.md` > Architecture with the date and each answer.
+2. **Fit check.** Ask the 6 Architecture fit-check questions from CODING_STANDARDS.md (one AskUserQuestion batch; skip ones the code answers). The first yes picks the shape. Fill `CONTEXT.md` > Architecture with the date and each answer. This repo is a personal project, so each structural choice also gets an ADR under `docs/adr/` (see CODING_STANDARDS.md).
 3. **Branch.** Work on a branch (`init-repo`), never `main`.
 4. **Copy templates.** Copy every file from `templates/typescript/` that doesn't exist yet. Never overwrite: for an existing file, show the template beside it and merge only the missing pieces (scripts, devDependencies, `agentConfig`). For `.gitignore` and `.prettierignore` run `node ~/.claude/skills/init-repo/scripts/merge-missing-lines.mjs templates/typescript/.gitignore .gitignore` (appends only the lines the file lacks, never reorders; same for `.prettierignore`); then `git check-ignore -v .env.example` must print a rule starting with `!`. Replace `REPO_NAME`. A repo that is already wired: read `CHANGELOG.md` beside this file and apply its entries, which name the file in the repo to edit.
 5. **Fit the configs to the shape** picked in step 2:
