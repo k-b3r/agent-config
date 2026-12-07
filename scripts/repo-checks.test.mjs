@@ -190,6 +190,18 @@ test('auditWiring names each missing piece and the rule it enforces', () => {
   ])
 })
 
+test('auditWiring accepts AGENTS.md pointing to the standards when there is no CLAUDE.md', () => {
+  const { 'CLAUDE.md': _, ...repo } = wiredRepo
+  assert.deepEqual(auditWiring({ ...repo, 'AGENTS.md': 'The standards are in CODING_STANDARDS.md.' }), [])
+})
+
+test('auditWiring flags a repo where neither AGENTS.md nor CLAUDE.md mentions the standards', () => {
+  const { 'CLAUDE.md': _, ...repo } = wiredRepo
+  assert.deepEqual(auditWiring({ ...repo, 'AGENTS.md': 'Project notes.' }), [
+    'Workflow: AGENTS.md or CLAUDE.md points to CODING_STANDARDS.md',
+  ])
+})
+
 test('auditWiring flags a repo without a pull request template', () => {
   const { '.github/pull_request_template.md': _, ...repo } = wiredRepo
   assert.deepEqual(auditWiring(repo), ['Workflow: .github/pull_request_template.md gives PR bodies their sections'])

@@ -5,6 +5,10 @@ A repo wired by an earlier `/init-repo` never sees a later template change: the 
 Shared configs come in through the lockfile, so run `pnpm update @k-b3r/agent-config` to pick them up.
 The PR that changes a template adds its entry here.
 
+## 2026-12-07 audit accepts AGENTS.md for the standards pointer
+
+- No template file changed. `repo-checks audit` now passes when `AGENTS.md` or `CLAUDE.md` mentions `CODING_STANDARDS.md` (it used to require `CLAUDE.md`). A repo that works in pi can keep the pointer in `AGENTS.md` and drop `CLAUDE.md`. A repo that still has `CLAUDE.md` with `@CODING_STANDARDS.md` is unchanged.
+
 ## 2026-11-18 PR template: sixth risk box and How to revert
 
 - `.github/pull_request_template.md`: add the risk box "Removes, skips or weakens a test, check or threshold", a `## How to revert` section (per ticked box), a "Risks: say none" line, and a closing "what these checks would miss" prompt under Verified. Copy the new file over the old one if you have not edited it, else merge the pieces in.
