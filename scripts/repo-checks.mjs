@@ -452,7 +452,11 @@ export function auditWiring(repo) {
 
   const checks = [
     [has('CODING_STANDARDS.md'), 'Workflow: CODING_STANDARDS.md holds the project layer of the standards'],
-    [text('CLAUDE.md').includes('CODING_STANDARDS.md'), 'Workflow: CLAUDE.md imports CODING_STANDARDS.md'],
+    [
+      // pi reads AGENTS.md and ignores CLAUDE.md when both exist; Claude Code reads CLAUDE.md. Either file may carry the pointer.
+      text('AGENTS.md').includes('CODING_STANDARDS.md') || text('CLAUDE.md').includes('CODING_STANDARDS.md'),
+      'Workflow: AGENTS.md or CLAUDE.md points to CODING_STANDARDS.md',
+    ],
     [
       /^## Architecture/m.test(text('CONTEXT.md')) || paths.some((path) => path.startsWith('docs/adr/')),
       'Architecture: CONTEXT.md "## Architecture" section or docs/adr/ records the fit check',
@@ -654,7 +658,7 @@ const COMMANDS = {
     return 0
   },
   audit() {
-    const WANTED = /(^|\/)(CLAUDE|CONTEXT)\.md$|^\.gitignore$|^lefthook\.yml$|^eslint\.config\.|^\.dependency-cruiser\.cjs$|^package\.json$|^\.github\/workflows\//
+    const WANTED = /(^|\/)(AGENTS|CLAUDE|CONTEXT)\.md$|^\.gitignore$|^lefthook\.yml$|^eslint\.config\.|^\.dependency-cruiser\.cjs$|^package\.json$|^\.github\/workflows\//
     const repo = Object.fromEntries(
       trackedAt('HEAD').map((path) => [path, WANTED.test(path) ? readFileSync(path, 'utf8') : '']),
     )

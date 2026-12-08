@@ -190,6 +190,46 @@ test('auditWiring names each missing piece and the rule it enforces', () => {
   ])
 })
 
+test('auditWiring accepts AGENTS.md pointing to the standards when there is no CLAUDE.md', () => {
+  const { 'CLAUDE.md': _, ...repo } = wiredRepo
+  assert.deepEqual(auditWiring({ ...repo, 'AGENTS.md': 'The standards are in CODING_STANDARDS.md.' }), [])
+})
+
+test('auditWiring flags a repo where neither AGENTS.md nor CLAUDE.md mentions the standards', () => {
+  const { 'CLAUDE.md': _, ...repo } = wiredRepo
+  assert.deepEqual(auditWiring({ ...repo, 'AGENTS.md': 'Project notes.' }), [
+    'Workflow: AGENTS.md or CLAUDE.md points to CODING_STANDARDS.md',
+  ])
+})
+
+// End to end: `repo-checks audit` reads only some tracked files, so a map built by hand cannot show a file it never reads.
+function committedRepo(files) {
+  const repo = mkdtempSync(join(tmpdir(), 'audit-'))
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(repo, path, '..'), { recursive: true })
+    writeFileSync(join(repo, path), text)
+  }
+  git('add', '-A')
+  git('commit', '-qm', 'wire')
+  return repo
+}
+
+test('repo-checks audit passes a repo whose only standards pointer is in AGENTS.md', () => {
+  const { 'CLAUDE.md': _, ...files } = wiredRepo
+  const { code, out } = repoChecksIn(committedRepo({ ...files, 'AGENTS.md': 'Standards: CODING_STANDARDS.md' }), 'audit')
+  assert.equal(code, 0, out)
+  assert.match(out, /every shared check is wired/)
+})
+
+test('repo-checks audit flags a repo whose AGENTS.md does not mention the standards and has no CLAUDE.md', () => {
+  const { 'CLAUDE.md': _, ...files } = wiredRepo
+  const { code, out } = repoChecksIn(committedRepo({ ...files, 'AGENTS.md': 'Project notes.' }), 'audit')
+  assert.equal(code, 1, out)
+  assert.match(out, /AGENTS\.md or CLAUDE\.md points to CODING_STANDARDS\.md/)
+})
+
 test('auditWiring flags a repo without a pull request template', () => {
   const { '.github/pull_request_template.md': _, ...repo } = wiredRepo
   assert.deepEqual(auditWiring(repo), ['Workflow: .github/pull_request_template.md gives PR bodies their sections'])
