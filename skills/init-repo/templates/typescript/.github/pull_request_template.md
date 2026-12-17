@@ -1,3 +1,5 @@
+<!-- Title: "<area>: <what it adds>", lowercase, imperative, no period. Examples: "jobs: add retry policy", "ci: skip draft PRs". -->
+
 ## Intent
 
 Why this change exists. Link the ticket (`Closes ABC-1`).

@@ -5,6 +5,10 @@ A repo wired by an earlier `/init-repo` never sees a later template change: the 
 Shared configs come in through the lockfile, so run `pnpm update @k-b3r/agent-config` to pick them up.
 The PR that changes a template adds its entry here.
 
+## 2026-12-17 PR template: title hint
+
+- `.github/pull_request_template.md`: add the comment line at the top that gives the PR title format, `<area>: <what it adds>` (lowercase, imperative, no period). Copy the line in, or copy the new file over the old one if you have not edited it. Nothing checks titles; it is a hint only.
+
 ## 2026-12-07 audit accepts AGENTS.md for the standards pointer
 
 - No template file changed. `repo-checks audit` now passes when `AGENTS.md` or `CLAUDE.md` mentions `CODING_STANDARDS.md` (it used to require `CLAUDE.md`). A repo that works in pi can keep the pointer in `AGENTS.md` and drop `CLAUDE.md`. A repo that still has `CLAUDE.md` with `@CODING_STANDARDS.md` is unchanged.
