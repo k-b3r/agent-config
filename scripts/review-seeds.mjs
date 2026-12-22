@@ -246,7 +246,7 @@ export function buildSeedRepo({ baseDir, seeds, root = mkdtempSync(join(tmpdir()
 // through `claude -p` with the workflow's pinned model, for a Claude baseline.
 const AGENT = process.env.REVIEW_AGENT === 'claude' ? 'claude' : 'pi'
 const PI_MODEL = 'opencode-go/deepseek-v4.1-flash'
-const JUDGE_MODEL = process.env.REVIEW_JUDGE_MODEL ?? (AGENT === 'pi' ? PI_MODEL : 'claude-sonnet-5-5')
+const JUDGE_MODEL = process.env.REVIEW_JUDGE_MODEL ?? (AGENT === 'pi' ? PI_MODEL : 'claude-sonnet-5-6')
 const PI_TOOLS = 'bash,read,grep,glob'
 
 function runClaude(promptText, { repo, model, tools = ALLOWED_TOOLS }) {
