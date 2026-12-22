@@ -58,13 +58,13 @@ on:
           the review-seeds suite reads this default, so a change here is tested with the
           same model. Logged in each run's step summary.
         type: string
-        default: claude-sonnet-5-5
+        default: claude-sonnet-5-6
       opus-model:
         description: >-
           Model used instead of `model` on PRs labelled `review-opus` (read at push time),
           for risky or large diffs where the dearer review is worth it.
         type: string
-        default: claude-opus-5-5
+        default: claude-opus-5-6
       deepseek-model:
         description: >-
           Model of the cheap reviewer, run through the owner's opencode-go subscription (its
