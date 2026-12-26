@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { confidenceTier, gateComment, GATE_MARKER, prDiffUnchanged, mergeDecision, mergeIfReady, protectedGate, reviewCovered, reviewReusable, REVIEW_COVERED_STEP, sameChange, workflowGate } from './pr-automation.mjs'
+import { approvalState, gateDecision, reviewSettled, confidenceTier, gateComment, GATE_MARKER, prDiffUnchanged, mergeDecision, mergeIfReady, protectedGate, reviewCovered, reviewReusable, REVIEW_COVERED_STEP, sameChange, workflowGate } from './pr-automation.mjs'
 
 const SHA = 'abc123'
 const greenPr = {
@@ -422,4 +423,112 @@ test('protectedGate unflag drops only its own label, once the protected files le
   assert.deepEqual([foreign.result, foreign.edits.length], ['none', 0])
   const still = protectedRun('unflag', { files: ['AGENTS.md'], states: ['flagged'], labels: ['needs-human'] })
   assert.equal(still.result, 'none')
+})
+
+test('mergeDecision holds a PR that needs an agent review until it completed or a human approved', () => {
+  const held = mergeDecision(withLabels('automerge', 'confidence-high', 'needs-agent-review'))
+  assert.deepEqual(failed(held), ['no needs-agent-review, or human-approved'])
+  assert.match(gateComment(held), /agent review that did not complete/)
+  assert.equal(mergeDecision(withLabels('automerge', 'needs-agent-review', 'human-approved')).merge, true)
+})
+
+// event: a push (or open) runs the review job; a label event skips it and judges from labels and evidence.
+const pushed = (review, labels = [], extra = {}) => ({ reviewResult: 'success', review, labels, ...extra })
+const labelled = (labels, extra = {}) => ({ reviewResult: 'skipped', labels, evidence: true, ...extra })
+const NEEDS = 'needs-agent-review'
+const FRESH = { approval: 'fresh' }
+
+test('gateDecision table: review evidence, labels, approval and event', () => {
+  const table = [
+    ['tier none', pushed('none'), true],
+    ['completed review', pushed('done'), true],
+    ['review skipped by the action', pushed('skipped', [NEEDS]), false, /workflow file differs/],
+    ['review failed', pushed('failed', [NEEDS]), false, /review failed/],
+    ['review cancelled', pushed('cancelled', [NEEDS]), false, /cancelled/],
+    ['no state reported', pushed(''), false, /needs an agent review/],
+    ['waived, approval since removed', pushed('waived', [NEEDS]), false, /approval that is gone/],
+    ['job failed', pushed('done', [], { reviewResult: 'failure' }), false, /review failed/],
+    ['job cancelled', pushed('', [NEEDS], { reviewResult: 'cancelled' }), false, /cancelled/],
+    ['done but label still on', pushed('done', [NEEDS]), false, /needs an agent review/],
+    ['failed, fresh approval', pushed('failed', [NEEDS], FRESH), true],
+    ['skipped, fresh approval', pushed('skipped', [NEEDS, 'needs-human'], FRESH), true],
+    ['blocked, fresh approval', pushed('done', ['agent-changes-requested'], FRESH), false, /requested changes/],
+    ['needs-human', pushed('done', ['needs-human']), false, /human decision/],
+    ['needs-human on tier none', pushed('none', ['needs-human']), false, /human decision/],
+    ['carried approval waives needs-human', pushed('done', ['needs-human'], { approval: 'carried' }), true],
+    ['carried approval, failed review', pushed('failed', [NEEDS], { approval: 'carried' }), false, /review failed/],
+    ['stale approval, needs-human', pushed('done', ['needs-human'], { approval: 'stale' }), false, /human decision/],
+    ['stale approval, failed review', pushed('failed', [], { approval: 'stale' }), false, /review failed/],
+    ['label event, review pending', labelled([NEEDS]), false, /has not completed/],
+    ['label event, reviewed or tier none', labelled([]), true],
+    ['label event, label removed by hand', labelled([], { evidence: false }), false, /no completed review/],
+    ['label event, carried approval, no review', labelled([], { evidence: false, approval: 'carried' }), false, /no completed review/],
+    ['label event, stale approval, no review', labelled([], { evidence: false, approval: 'stale' }), false, /no completed review/],
+    ['label event, fresh approval, no review', labelled([NEEDS], { evidence: false, ...FRESH }), true],
+    ['label event, needs-human', labelled(['needs-human']), false, /human decision/],
+    ['label event, blocked', labelled(['agent-changes-requested']), false, /requested changes/],
+  ]
+  for (const [name, input, pass, message] of table) {
+    const result = gateDecision(input)
+    assert.equal(result.pass, pass, `${name}: ${result.message}`)
+    if (message) assert.match(result.message, message, name)
+  }
+})
+
+test('reviewSettled takes the completed-review step or the step that dropped the label as evidence', () => {
+  const job = (name, conclusion) => ({ name: 'review / agent-review', steps: [{ name, conclusion }] })
+  const settled = (jobs) => reviewSettled({ repo: 'o/r', sha: 'old', gh: fakeGh(reviewRuns({ 1: jobs })).gh })
+  assert.equal(settled([job(REVIEW_COVERED_STEP, 'success')]), true)
+  assert.equal(settled([job('Drop needs-agent-review', 'success')]), true)
+  assert.equal(settled([job('Drop needs-agent-review', 'skipped')]), false)
+  assert.equal(settled([]), false)
+  assert.equal(reviewSettled({ repo: 'o/r', sha: 'old', gh: fakeGh({}).gh }), false)
+})
+
+// Heads `a` (pushed on day 1) then `b` (day 3, as a draft: the run exists, its jobs are skipped).
+const run = (head_sha, day) => ({ head_sha, created_at: `2026-01-0${day}T00:00:00Z` })
+const approvalGh = ({ labels = ['human-approved'], added = [2], head = 'b', runs = [run('a', 1), run('b', 3), run('b', 5)], sameDiff = false }) =>
+  (args) => {
+    const key = args.join(' ')
+    if (key.endsWith('issues/7/labels')) return JSON.stringify(labels.map((name) => ({ name })))
+    if (key.includes('issues/7/events')) return added.map((day) => `2026-01-0${day}T00:00:00Z\n`).join('')
+    if (key.endsWith('pulls/7')) return JSON.stringify({ head: { sha: head, ref: 'feat' }, base: { ref: 'main' } })
+    if (key.includes('actions/runs/9')) return '42\n'
+    if (key.includes('workflows/42/runs?event=pull_request&branch=feat')) return JSON.stringify({ workflow_runs: runs })
+    if (key.includes('compare/main...')) return `+${sameDiff ? 'x' : key.split('...')[1]}\n`
+    throw new Error(`unexpected gh ${key}`)
+  }
+const stateOf = (options) => approvalState({ repo: 'o/r', pr: 7, runId: 9, gh: approvalGh(options) })
+
+test('approvalState is fresh for an approval given after the head was first pushed, whatever run reads it', () => {
+  assert.equal(stateOf({ labels: [] }), 'absent')
+  assert.equal(stateOf({ added: [4] }), 'fresh')
+  assert.equal(stateOf({ added: [1, 3] }), 'fresh')
+})
+
+test('approvalState is stale for an approval from before a draft push', () => {
+  assert.equal(stateOf({ added: [2] }), 'stale')
+})
+
+test('approvalState is carried when the head the human saw has the same diff as this one', () => {
+  assert.equal(stateOf({ added: [2], sameDiff: true }), 'carried')
+})
+
+test('approvalState judges a head pushed again by its latest push', () => {
+  assert.equal(stateOf({ head: 'a', runs: [run('a', 1), run('b', 3), run('a', 5)], added: [4] }), 'stale')
+})
+
+test('approvalState is stale when the approval or the push cannot be established', () => {
+  assert.equal(stateOf({ added: [] }), 'stale')
+  assert.equal(stateOf({ added: [4], runs: [] }), 'stale')
+  assert.equal(stateOf({ added: [4], head: 'c' }), 'stale')
+  const failing = (args) => (args.join(' ').endsWith('labels') ? '[{"name":"human-approved"}]' : assert.fail('api down'))
+  assert.equal(approvalState({ repo: 'o/r', pr: 7, runId: 9, gh: failing }), 'stale')
+})
+
+test("pr-review takes its scripts from agent-config's main, never from the PR under review", () => {
+  const workflow = readFileSync(new URL('../.github/workflows/pr-review.yml', import.meta.url), 'utf8')
+  const checkouts = workflow.match(/repository: k-b3r\/agent-config\n.*/g)
+  assert.equal(checkouts.length, 2)
+  for (const checkout of checkouts) assert.match(checkout, /ref: main/)
 })

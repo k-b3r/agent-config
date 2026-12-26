@@ -48,6 +48,7 @@ Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, 
 - `git pull` (CI bots may have added commits), then merge `origin/main` if it moved. Push.
 - Mark the PR ready. Watch CI (`gh pr checks <pr> --watch`), fix what fails.
 - Not `confidence-high` after CI: read the confidence comment's `proof` row (the unproven claims), add the proof (a test, real command output under `## Verified`), push, let CI re-score. At most 3 rounds; then stop and say in the PR what could not be proven (a human reviews it).
+- Label `needs-agent-review` still on after CI: the review did not complete. Read the gate's error, fix the cause or re-run the job; never remove the label. If only the owner can clear it (the action skipped itself, a bot PR), say so in your report.
 - Never add `automerge` or `human-approved`, never merge. The orchestrator reads your report and decides.
 
 ## 6. Report

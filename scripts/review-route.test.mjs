@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fallbackDecision, pickReviewer } from './review-route.mjs'
+import { fallbackDecision, pickReviewer, reviewOutcome } from './review-route.mjs'
 
 test('pickReviewer runs DeepSeek for a deepseek-tier PR when the key is set', () => {
   assert.deepEqual(pickReviewer({ tier: 'deepseek', hasDeepseekKey: true }), { primary: 'deepseek', canFallback: false, note: '' })
@@ -72,4 +72,40 @@ test('fallbackDecision does not rerun when Claude already posted a comment or ed
 test('fallbackDecision does not rerun when there is no transcript to judge', () => {
   assert.equal(fallbackDecision(null).run, false)
   assert.equal(fallbackDecision([]).run, false)
+})
+
+test('pickReviewer runs no reviewer for tier none, with or without secrets', () => {
+  for (const secrets of [{ hasDeepseekKey: true }, { hasDeepseekKey: false }, { hasDeepseekKey: true, hasClaudeToken: false }]) {
+    assert.equal(pickReviewer({ tier: 'none', ...secrets }).primary, 'none')
+  }
+})
+
+const finished = [{ type: 'result', is_error: false }]
+const ran = (outcome, transcript = finished, file = '/tmp/out.json') => ({ outcome, transcript, file })
+const idle = ran('skipped', null, '')
+
+test('reviewOutcome counts a review only with a successful step and a transcript that ends without an error', () => {
+  assert.equal(reviewOutcome({ tier: 'claude', runs: [ran('success'), idle] }).state, 'done')
+  assert.equal(reviewOutcome({ tier: 'claude', runs: [ran('failure', limited), ran('success')] }).state, 'done')
+  for (const transcript of [limited, [], null, {}, [{ type: 'result' }]]) {
+    assert.equal(reviewOutcome({ tier: 'deepseek', runs: [idle, ran('success', transcript)] }).state, 'failed')
+  }
+})
+
+test('reviewOutcome calls a successful step without an execution file a skipped review', () => {
+  const outcome = reviewOutcome({ tier: 'deepseek', runs: [idle, ran('success', null, '')] })
+  assert.equal(outcome.state, 'skipped')
+  assert.match(outcome.reason, /workflow file differs/)
+})
+
+test('reviewOutcome reports failed and cancelled runs, and fails when nothing ran', () => {
+  assert.equal(reviewOutcome({ tier: 'claude', runs: [ran('failure', limited), idle] }).state, 'failed')
+  assert.equal(reviewOutcome({ tier: 'claude', runs: [ran('cancelled', null, ''), idle] }).state, 'cancelled')
+  assert.equal(reviewOutcome({ tier: '', runs: [idle, idle] }).state, 'failed')
+})
+
+test('reviewOutcome needs no run for a reused review or tier none, and names a waived one', () => {
+  assert.equal(reviewOutcome({ tier: '', unchanged: true }).state, 'done')
+  assert.equal(reviewOutcome({ tier: 'none', runs: [idle, idle] }).state, 'none')
+  assert.equal(reviewOutcome({ tier: '', waived: true, runs: [idle, idle] }).state, 'waived')
 })

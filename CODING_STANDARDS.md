@@ -17,7 +17,7 @@ Tags (what CI can check): `tool` = deterministic check, blocks the PR once the r
   2. Design has real ambiguity: short spec first, then tier 1.
   3. Unclear shape (new data model, several modules, unknown APIs): `/spike-and-rebuild`.
   4. Large, parallel, or risky: full plan and multi-agent review.
-  Every tier gets the same automatic gates (canonical check, CI, agent review); those are not ceremony you add.
+  Every tier gets the same automatic gates (canonical check, CI, agent review unless the diff is low-risk); those are not ceremony you add.
 - `process` Ambiguous request: present the interpretations and ask; don't pick one silently.
 - `process` If a simpler approach exists, say so before implementing; never run along with one you can see is worse.
 - `process` Multi-step work starts with its success criteria and the check that verifies each step. Weak criteria ("make it work") mean stop and clarify first.
@@ -30,7 +30,7 @@ Tags (what CI can check): `tool` = deterministic check, blocks the PR once the r
 - `tool` Every repo ships `.github/pull_request_template.md`. _(`repo-checks audit`)_
 - `review` A PR proves each claim it makes: a behavior change by a test that fails without it, other claims by pasted command output or a screenshot under `## Verified` (docs-only or config-only: say so); "tests pass" is not proof, and an Agreed-decisions item the diff contradicts blocks.
 - `process` Every PR body fills the template in, including the risk boxes (auth, money, user data, migrations, infra). A ticked box means stop and get the human decision.
-- `tool` A PR merges only when CI is green, including the agent review and its gate. _(required status checks, same limit as above: on a private free-plan repo `auto-merge.yml` gates only PRs labelled `automerge`, and a manual merge in the UI bypasses it. Private free-plan repos run no agent review in CI, see the minimal CI rule)_
+- `tool` A PR merges only when CI is green, including the agent review and its gate. A low-risk diff needs no review (`repo-checks review-tier` says `none`); one that needs a review and did not get one stays red with `needs-agent-review` until it does or the owner comments `/approve`. _(required status checks, same limit as above: on a private free-plan repo `auto-merge.yml` gates only PRs labelled `automerge`, and a manual merge in the UI bypasses it. Private free-plan repos run no agent review in CI, see the minimal CI rule)_
 - `tool` A PR that changes the rules it is judged by gets `needs-human`: `CODING_STANDARDS.md`, `AGENTS.md` or `CLAUDE.md`, `REVIEW.md`, the PR template and `.github/workflows/`. The agent review reads those files from the base branch, never from the PR. _(`pr-automation protected-gate`, run by `pr-review`; treat as `review` in a repo without the review workflow)_
 - `process` When the review labels a PR `needs-human`, stop and get the human decision; never add `human-approved` yourself (`/resolve-needs-human`).
 - `process` Review findings are fixed on the PR's own branch, one commit per finding (`/address-pr-review`).

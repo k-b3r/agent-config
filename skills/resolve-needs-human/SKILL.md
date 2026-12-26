@@ -18,6 +18,8 @@ gh pr list --state open --label needs-human --author @me \
 ```
 Drop PRs that already have `human-approved` (decided, `/approve` just hasn't cleared `needs-human`, e.g. approved by label: remove `needs-human` on those and list them). A PR reappears only if the re-review raises a new decision. Show the queue as one line per PR (`#33 fix llm caller retries (BUY-34)`), oldest first. Empty: say so and stop.
 
+Also list open PRs labelled `needs-agent-review` without `human-approved` whose gate is red: no agent review completed (the gate's error says why). Present them last, as "approve without a review, or fix and re-run?". A PR still being reviewed is not one of them.
+
 ## 2. Per PR, one at a time
 
 Gather (silently):
