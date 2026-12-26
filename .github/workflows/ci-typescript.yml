@@ -24,6 +24,11 @@
 # add it, then push or close and reopen the PR (a job re-run keeps the old payload).
 # `repo-checks contracts-unmodified` fails a PR that edits or deletes a
 # *.contract.test.* file; label `contract-change-approved` waives it, same rules.
+# `repo-checks adr` fails a malformed ADR, an edit to an existing ADR beyond its
+# header Status: line, or a PR body whose `## Decisions` section is missing,
+# empty, or names an ADR number not in docs/adr; label `adr-change-approved`
+# waives the edit rule, same label rules. The PR body is read from the event
+# payload (CHECK_DECISIONS is on for human-authored pull_request events).
 # The `mutation` job reports mutants that survive in the changed files under
 # agentConfig.mutationPaths. Report only: it never fails the PR. It skips itself
 # when the repo has no `test:mutation` script or no changed file under the paths.
@@ -105,6 +110,9 @@ jobs:
           BASE: ${{ github.base_ref || github.event.repository.default_branch }}
           ALLOW_LARGE_DIFF: ${{ contains(github.event.pull_request.labels.*.name, 'large-diff-approved') }}
           ALLOW_CONTRACT_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'contract-change-approved') }}
+          ALLOW_ADR_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'adr-change-approved') }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          CHECK_DECISIONS: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.type != 'Bot' }}
       - name: secret scan
         if: ${{ !cancelled() }}
         env:
