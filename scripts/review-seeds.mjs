@@ -245,7 +245,7 @@ export function buildSeedRepo({ baseDir, seeds, root = mkdtempSync(join(tmpdir()
 // pi is the default harness (DeepSeek, no Anthropic spend). REVIEW_AGENT=claude runs the same prompts
 // through `claude -p` with the workflow's pinned model, for a Claude baseline.
 const AGENT = process.env.REVIEW_AGENT === 'claude' ? 'claude' : 'pi'
-const PI_MODEL = 'opencode-go/deepseek-v4.1-flash'
+const PI_MODEL = 'opencode-go/deepseek-v4.1-flash-fast'
 const JUDGE_MODEL = process.env.REVIEW_JUDGE_MODEL ?? (AGENT === 'pi' ? PI_MODEL : 'claude-sonnet-5-6')
 const PI_TOOLS = 'bash,read,grep,glob'
 
