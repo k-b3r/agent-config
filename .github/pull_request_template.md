@@ -30,6 +30,10 @@ Optional. When the work was discussed first, one box per decision, ticked once t
 
 - [ ] 
 
+## Decisions
+
+<!-- Write `none`, or one line per decision: `ADR 0011: <decision>, because <why>`. Hard-to-reverse or structural choices need an ADR file in docs/adr/. -->
+
 ## Verified
 
 Proof per claim: the test that fails without the change, pasted command output in a fenced block, or a screenshot. Docs-only or config-only: say so. "Tests pass" and "verified manually" are not proof; write "not run" for anything skipped. Last line: what these checks would miss.
