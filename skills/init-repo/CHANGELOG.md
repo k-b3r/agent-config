@@ -8,9 +8,11 @@ The PR that changes a template adds its entry here.
 ## 2026-12-26 low-risk PRs skip the review, unreviewed PRs are flagged
 
 - No caller file, permission, secret or input change. The reusable `pr-review.yml` creates the label `needs-agent-review` itself (optional: create it now, command in `SKILL.md` step 7).
-- Low-risk PRs (prose docs, styling, small changes outside `claudeReviewPaths`) get no agent review; a PR that needs one and did not get it is red until `/approve`. Rules: agent-config `docs/review.md`.
+- Low-risk PRs (prose docs, styling, tests that remove no assertion, small changes outside `claudeReviewPaths`) get no agent review; a PR that needs one and did not get it is red until `/approve`. Rules: agent-config `docs/review.md`.
 - Optional `package.json` `agentConfig.reviewPaths`: globs that always need a review.
 - Set `claudeReviewPaths` if it matches no file: without a matching core list, every code change is reviewed.
+- Open PRs reviewed before this change can turn red on a label event (no review step on record under the new name): push or `/approve`.
+- A `human-approved` older than the head's push no longer waives a missing review; after an upkeep merge of an approved but unreviewed PR, `/approve` again.
 - Open PRs: a failed run from before this change re-runs with the old workflow, so `/approve` does not clear it. Push, or close and reopen.
 
 ## 2026-12-26 ADR check and PR Decisions section

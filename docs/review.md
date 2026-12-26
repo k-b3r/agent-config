@@ -12,9 +12,10 @@ None or one of two reviewers, picked by the diff, not by either model. `repo-che
 
 Every changed file must be one of these, and none may match `agentConfig.reviewPaths` (globs that always need a review):
 
-- Prose: `*.md`, images, and `.txt` / `.svg` under `docs/`. Not prose: `CODING_STANDARDS.md`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `CONTEXT.md`, `TOOLS.md`, `SKILL.md`, the PR template, a new module README, and anything under `adr/`, `skills/`, `standards/`, `languages/`, `prompts/`, `.github/`, `.claude/`, `.pi/`, `.agents/`, `.cursor/`, `.codex/`.
+- Prose: `*.md`, images, and `.txt` / `.svg` under `docs/`. Not prose: `CODING_STANDARDS.md`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, a `CONTEXT.md` whose `## Architecture` section changes, `TOOLS.md`, `SKILL.md`, the PR template, a new module README, and anything under `adr/`, `skills/`, `standards/`, `languages/`, `prompts/`, `.github/`, `.claude/`, `.pi/`, `.agents/`, `.cursor/`, `.codex/`.
 - Styling: `*.css`, `*.scss`.
-- Small code modifications: existing JS/TS files only, at most 60 changed lines over all of them (a judgment, not measured), and only when the base's `claudeReviewPaths` matches a tracked file. Never a test, config, hook, script or file CI runs, public entry, route, API or contract, schema, storage (`store`, `db`), auth, server actions, or a line that changes SQL.
+- Tests (`*.test.*`, `*.spec.*`), added or modified, any length: not a contract test, no `skip` / `only`, and every test or assertion line removed (`it`, `test`, `describe`, `expect`, `assert`, `.toX(`) comes back unchanged. Not seen: a changed expected value on a line of its own inside a multi-line literal.
+- Small code changes: new or modified JS/TS files, at most 60 changed lines over all of them (a judgment, not measured; test lines do not count), and only when the base's `claudeReviewPaths` matches a tracked file. Never a test helper, config, hook, script or file CI runs, public entry, route, API or contract, schema, storage (`store`, `db`), auth, server actions, or a line that changes SQL.
 
 Still a review: a deleted file (Claude), a new directory under `modules/`, any other file type, symlinks and mode changes, an added line that looks like network, process, `eval`, env or secret access, a `## Decisions` naming an ADR, the label `agent-changes-requested`, an empty file list.
 
