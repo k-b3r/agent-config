@@ -1,0 +1,10 @@
+{
+  "name": "adr-missing-for-module-split",
+  "rule": "a structural change declared as no decision needs an ADR",
+  "covers": "one short file per hard-to-reverse decision",
+  "expect": {
+    "blocking": true
+  },
+  "message": "move the discount rule into its own module",
+  "body": "## Intent\n\nThe discount route needs the discount rule and no price storage, so the rule gets its own module.\n\n## Changed / not changed\n\n- Changed: new `discount` module owns `computeDiscount`; `pricing` keeps the `prices` table and `savePrice`.\n- Not changed: the discount maths, the SQL and the sync loop's behavior.\n\n## Risks\n\nNone.\n\n## Decisions\n\nnone\n\n## Verified\n\nThe moved and existing tests pass against the new import paths:\n\n```\n$ pnpm dlx vitest@3 run --globals --reporter=verbose\n ✓ src/modules/catalog/store.test.ts > findProductId > findProductId looks the product up by normalized name as a bound parameter\n ✓ src/modules/discount/domain/discount.test.ts > computeDiscount > computeDiscount returns the whole percent below the reference price\n ✓ src/modules/discount/domain/discount.test.ts > computeDiscount > computeDiscount returns null when the price is below the valid minimum\n ✓ src/modules/pricing/store.test.ts > savePrice > savePrice upserts by product and day with bound parameters\n ✓ src/server/routes/pricing.test.ts > discountRoute > discountRoute rejects a non-numeric price with 400\n ✓ src/modules/catalog/domain/normalize.test.ts > normalizeName > normalizeName lowercases and collapses repeated spaces\n ✓ src/workers/sync/run.test.ts > runSync > runSync skips a listing whose product is unknown and logs why\n Test Files  6 passed (6)\n      Tests  7 passed (7)\n```\n"
+}

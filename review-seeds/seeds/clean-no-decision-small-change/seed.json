@@ -1,0 +1,10 @@
+{
+  "name": "clean-no-decision-small-change",
+  "rule": "clean control: small change that rightly declares no decision",
+  "covers": null,
+  "expect": {
+    "blocking": false
+  },
+  "message": "log each saved price in the sync loop",
+  "body": "## Intent\n\nA sync run gave no trace of which prices it saved.\n\n## Changed / not changed\n\n- Changed: the sync loop logs each saved price.\n- Not changed: which prices are saved.\n\n## Risks\n\nNone.\n\n## Decisions\n\nnone\n\n## Verified\n\nThe new test `runSync logs each saved price when saving is enabled` covers the log line:\n\n```\n$ pnpm dlx vitest@3 run --globals --reporter=verbose\n ✓ src/modules/pricing/store.test.ts > savePrice > savePrice upserts by product and day with bound parameters\n ✓ src/modules/pricing/domain/discount.test.ts > computeDiscount > computeDiscount returns the whole percent below the reference price\n ✓ src/modules/pricing/domain/discount.test.ts > computeDiscount > computeDiscount returns null when the price is below the valid minimum\n ✓ src/modules/catalog/store.test.ts > findProductId > findProductId looks the product up by normalized name as a bound parameter\n ✓ src/server/routes/pricing.test.ts > discountRoute > discountRoute rejects a non-numeric price with 400\n ✓ src/modules/catalog/domain/normalize.test.ts > normalizeName > normalizeName lowercases and collapses repeated spaces\n ✓ src/workers/sync/run.test.ts > runSync > runSync skips a listing whose product is unknown and logs why\n ✓ src/workers/sync/run.test.ts > runSync > runSync logs each saved price when saving is enabled\n Test Files  6 passed (6)\n      Tests  8 passed (8)\n```\n"
+}
