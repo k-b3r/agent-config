@@ -642,6 +642,10 @@ test('tickedRiskBoxes returns the risk boxes a PR body ticked and ignores untick
   assert.deepEqual(tickedRiskBoxes(body), ['Touches money or payments', 'Touches infra, CI or secrets'])
 })
 
+test('tickedRiskBoxes reads a body with CRLF line ends, as GitHub sends it', () => {
+  assert.deepEqual(tickedRiskBoxes('## Risks\r\n- [x] Touches money or payments\r\n'), ['Touches money or payments'])
+})
+
 test('reviewTier sends a docs and test change to the cheap reviewer', () => {
   const files = [file('M', 'docs/guide.md'), file('A', 'src/modules/pricing/index.test.ts'), file('M', 'src/server/routes/pricing.ts')]
   assert.deepEqual(reviewTier({ files, config: TIER_DEFAULTS }), { tier: 'deepseek', reasons: [] })

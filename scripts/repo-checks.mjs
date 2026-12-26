@@ -258,7 +258,7 @@ export function addedLines(patch) {
 // The risk boxes a PR body ticked (`- [x] Touches money`), which can only escalate a PR to the dear reviewer.
 export function tickedRiskBoxes(body) {
   return body
-    .split('\n')
+    .split(/\r?\n/)
     .map((line) => line.match(/^\s*[-*]\s+\[x\]\s+(.*)$/i)?.[1]?.trim())
     .filter((text) => text && RISK_BOX.test(text))
 }
