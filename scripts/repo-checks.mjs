@@ -23,6 +23,11 @@
 //                            (override: env ALLOW_CONTRACT_CHANGES=true, CI sets it from label contract-change-approved)
 //   skip-only <base>         no added line in a test file skips or isolates a test (.skip(, .only(, xit(, xdescribe(;
 //                            it.todo passes); patterns: agentConfig.skipPatterns
+//   adr <base>               ADRs in docs/adr/ match the shape, README links them, existing ADRs change only
+//                            their header Status: line (override: env ALLOW_ADR_CHANGES=true, CI sets it from
+//                            label adr-change-approved), and with env CHECK_DECISIONS=true the PR body (env
+//                            PR_BODY) has a ## Decisions section naming ADR numbers or none; agentConfig.adr
+//                            false skips the command (work repos have no ADRs)
 //   mutation-targets <base>  prints the changed source files under agentConfig.mutationPaths (not in `all`;
 //                            input for the mutation report job)
 //   audit                    the repo wires every shared check (fails on what's missing; warns on an unprotected public default branch)
@@ -69,6 +74,7 @@ const DEFAULTS = {
   claudeReviewPaths: DEFAULT_CLAUDE_REVIEW_PATHS,
   migrationPaths: DEFAULT_MIGRATION_PATHS,
   skipPatterns: ['\\.skip\\(', '\\.only\\(', '\\bxit\\(', '\\bxdescribe\\('],
+  adr: true,
 }
 
 // Unanchored: Claude Code's footer starts with an emoji, and hooks see the
@@ -390,6 +396,116 @@ export function changedContractTests(nameStatusZ) {
     .map(({ status, paths }) => `${status} ${paths[0]}`)
 }
 
+const ADR_PATH = /^docs\/adr\/([^/]+)\.md$/
+const ADR_NAME = /^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/
+const ADR_SECTIONS = ['Context', 'Decision', 'Alternatives', 'Consequences']
+const isAdrPath = (path) => ADR_PATH.test(path) && basename(path) !== 'README.md'
+
+function sectionsOf(text) {
+  const sections = new Map()
+  let current = null
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const heading = line.match(/^##[ \t]+(.+?)[ \t]*$/)
+    if (heading) {
+      current = heading[1]
+      if (!sections.has(current)) sections.set(current, [])
+    } else if (current !== null) {
+      sections.get(current).push(line)
+    }
+  }
+  return new Map([...sections].map(([name, lines]) => [name, lines.join('\n').trim()]))
+}
+
+const headerOf = (text) => text.replace(/\r\n?/g, '\n').split(/^## /m)[0]
+const hasHeaderLine = (text, name) => new RegExp(`^${name}:[ \\t]*\\S`, 'm').test(headerOf(text))
+
+// Replace the header Status: line with a fixed marker, so a Status edit is allowed and any other edit shows.
+function withoutHeaderStatus(text) {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n')
+  const end = lines.findIndex((line) => /^## /.test(line))
+  for (let i = 0; i < (end === -1 ? lines.length : end); i++) {
+    if (/^Status:/.test(lines[i])) {
+      lines[i] = 'Status:'
+      break
+    }
+  }
+  return lines.join('\n')
+}
+
+const linkedInReadme = (readme, name) =>
+  [...readme.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].some((match) => {
+    const target = match[1].trim()
+    return target === name || target.endsWith(`/${name}`)
+  })
+
+// adrs: [{ path, text }] of .md files directly in docs/adr/ except README.md.
+// readme: docs/adr/README.md text, or null when absent. No docs/adr at all passes (audit covers it).
+export function adrFileProblems(adrs, readme) {
+  if (!adrs.length && readme === null) return []
+  const problems = []
+  const numbers = new Map()
+  for (const { path, text } of adrs) {
+    const name = basename(path)
+    const match = name.match(ADR_NAME)
+    if (!match) problems.push(`${path}: ADR name must be NNNN-title.md (4 digits, kebab-case)`)
+    else {
+      const number = match[1]
+      if (numbers.has(number)) problems.push(`${path}: duplicate ADR number ${number} (also ${numbers.get(number)})`)
+      else numbers.set(number, path)
+    }
+    if (!hasHeaderLine(text, 'Status')) problems.push(`${path}: header needs a non-empty Status: line`)
+    if (!hasHeaderLine(text, 'Date')) problems.push(`${path}: header needs a non-empty Date: line`)
+    const sections = sectionsOf(text)
+    for (const section of ADR_SECTIONS) {
+      if (!sections.get(section)) problems.push(`${path}: missing a non-empty "## ${section}" section`)
+    }
+  }
+  if (readme === null) problems.push('docs/adr/README.md: missing ADR index (link every ADR file)')
+  else {
+    for (const { path } of adrs) {
+      const name = basename(path)
+      if (!linkedInReadme(readme, name)) problems.push(`docs/adr/README.md: does not link ${name}`)
+    }
+  }
+  return problems
+}
+
+// Existing ADRs are never rewritten: a changed decision adds a new ADR that supersedes the old one,
+// and only the old header Status: line may change. A Status: line further down is body text.
+export function adrHistoryProblems(baseAdrs, headAdrs) {
+  const headByPath = new Map(headAdrs.map(({ path, text }) => [path, text]))
+  const problems = []
+  for (const { path, text } of baseAdrs) {
+    if (!headByPath.has(path)) {
+      problems.push(`${path}: existing ADR is deleted or renamed (write a new ADR that supersedes it)`)
+    } else if (withoutHeaderStatus(text) !== withoutHeaderStatus(headByPath.get(path))) {
+      problems.push(`${path}: existing ADR changed beyond its header Status: line (write a new ADR that supersedes it)`)
+    }
+  }
+  return problems
+}
+
+// The PR body's ## Decisions section: none, or ADR NNNN names that exist in docs/adr. GitHub sends CRLF.
+export function decisionProblems(body, adrNumbers) {
+  const lines = body.replace(/\r\n?/g, '\n').split('\n')
+  const start = lines.findIndex((line) => /^## Decisions[ \t]*$/.test(line))
+  if (start === -1) {
+    return ['PR body: missing "## Decisions" section (write "none" or name at least one "ADR NNNN")']
+  }
+  const end = lines.findIndex((line, i) => i > start && /^## /.test(line))
+  const raw = lines.slice(start + 1, end === -1 ? lines.length : end).join('\n')
+  const content = raw.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim()
+  if (!content) return ['PR body: "## Decisions" section is empty (write "none" or name at least one "ADR NNNN")']
+  if (/^(?:-\s+)?none\.?$/i.test(content)) return []
+  // One `ADR` may lead a list (`ADR 0001, 0009`): every number in it counts.
+  const named = [...content.matchAll(/\bADRs?\s+(\d{4}\b(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)\d{4}\b)*)/gi)].flatMap((match) => match[1].match(/\d{4}/g))
+  if (!named.length) return ['PR body: "## Decisions" must be "none" or name at least one "ADR NNNN"']
+  const existing = new Set(adrNumbers)
+  return [...new Set(named)]
+    .filter((number) => !existing.has(number))
+    .map((number) => `PR body: ADR ${number} is not in docs/adr`)
+}
+
 // Public repos can have branch protection for free; a private free-plan repo cannot, so only a public
 // one is warned. protectedBranch: true, false, or null when it could not be read (no warning then).
 export function protectionWarning(visibility, protectedBranch) {
@@ -449,6 +565,11 @@ export function auditWiring(repo) {
   const scripts = pkg.scripts ?? {}
   const agentConfig = pkg.agentConfig ?? {}
   const trackedEnv = paths.filter((path) => /(^|\/)\.env(\.[^/]+)?$/.test(path) && !path.endsWith('.example'))
+  const adrEnabled = agentConfig.adr !== false
+  const hasAdr = paths.some((path) => /^docs\/adr\/\d{4}-[^/]+\.md$/.test(path)) && has('docs/adr/README.md')
+  const adrFinding = adrEnabled
+    ? 'Architecture: add an ADR (docs/adr/NNNN-*.md) and docs/adr/README.md, or set package.json agentConfig.adr to false in a work repo'
+    : 'Architecture: CONTEXT.md needs an "## Architecture" section when agentConfig.adr is false'
 
   const checks = [
     [has('CODING_STANDARDS.md'), 'Workflow: CODING_STANDARDS.md holds the project layer of the standards'],
@@ -458,8 +579,8 @@ export function auditWiring(repo) {
       'Workflow: AGENTS.md or CLAUDE.md points to CODING_STANDARDS.md',
     ],
     [
-      /^## Architecture/m.test(text('CONTEXT.md')) || paths.some((path) => path.startsWith('docs/adr/')),
-      'Architecture: CONTEXT.md "## Architecture" section or docs/adr/ records the fit check',
+      adrEnabled ? hasAdr : /^## Architecture/m.test(text('CONTEXT.md')),
+      adrFinding,
     ],
     [paths.some((path) => /(^|\/)\.env(\.[^/]+)?\.example$/.test(path)), 'Security: an .env.example is committed'],
     [/^\/?\.env/m.test(text('.gitignore')), 'Security: .gitignore ignores .env files'],
@@ -652,6 +773,31 @@ const COMMANDS = {
     )
     return report('skip-only', problems, `no test skipped or isolated versus ${base}`)
   },
+  adr(base, config) {
+    if (config.adr === false) return report('adr', [], 'skipped (agentConfig.adr is false)')
+    const headPaths = trackedAt('HEAD')
+    const headAdrs = headPaths.filter(isAdrPath).map((path) => ({ path, text: showAt('HEAD', path) }))
+    const readme = headPaths.includes('docs/adr/README.md') ? showAt('HEAD', 'docs/adr/README.md') : null
+    const problems = adrFileProblems(headAdrs, readme)
+    if (process.env.ALLOW_ADR_CHANGES !== 'true') {
+      const mergeBase = git('merge-base', base, 'HEAD').trim()
+      const baseAdrs = trackedAt(mergeBase)
+        .filter(isAdrPath)
+        .map((path) => ({ path, text: showAt(mergeBase, path) }))
+      problems.push(...adrHistoryProblems(baseAdrs, headAdrs))
+    }
+    if (process.env.CHECK_DECISIONS === 'true') {
+      const numbers = headAdrs.map(({ path }) => basename(path).match(/^(\d{4})-/)?.[1]).filter(Boolean)
+      problems.push(
+        ...decisionProblems(process.env.PR_BODY ?? '', numbers).map(
+          (problem) => `${problem}: edit the PR body, then push or close and reopen the PR (a re-run sees the old body)`,
+        ),
+      )
+    }
+    const waived =
+      process.env.ALLOW_ADR_CHANGES === 'true' ? ', existing ADR changes waived (label adr-change-approved)' : ''
+    return report('adr', problems, `ok${waived}`)
+  },
   'mutation-targets'(base, config) {
     const targets = mutationTargets(git('diff', '--name-status', '-z', '-M', `${base}...HEAD`), config.mutationPaths)
     for (const target of targets) console.log(target)
@@ -669,7 +815,7 @@ const COMMANDS = {
   },
 }
 
-const NEEDS_BASE = new Set(['commits', 'escape-hatches', 'untested-modules', 'diff-size', 'contracts-unmodified', 'skip-only', 'mutation-targets', 'review-tier', 'all'])
+const NEEDS_BASE = new Set(['commits', 'escape-hatches', 'untested-modules', 'diff-size', 'contracts-unmodified', 'skip-only', 'adr', 'mutation-targets', 'review-tier', 'all'])
 const NOT_IN_ALL = new Set(['commit-msg', 'mutation-targets', 'review-tier'])
 
 function main([command, base]) {

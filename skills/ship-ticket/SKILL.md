@@ -24,6 +24,7 @@ Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, 
 ## 3. Work
 
 - TDD: failing test, change, green. Tests named as full sentences.
+- A hard-to-reverse or structural choice gets an ADR in `docs/adr/` in the same PR; fill `## Decisions` in the PR body with the ADR numbers or `none`.
 - Every commit leaves its targeted tests green. Refactoring and behavior changes go in separate commits.
 - Before changing a signature or shared type: `codegraph impact <symbol> --depth 2 -p <main repo>` when the repo is indexed (TOOLS.md), then grep for strings, config and dynamic lookups.
 - Stuck after 3 attempts at the same problem: stop and report what failed instead of trying more.

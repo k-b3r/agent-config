@@ -5,6 +5,12 @@ A repo wired by an earlier `/init-repo` never sees a later template change: the 
 Shared configs come in through the lockfile, so run `pnpm update @k-b3r/agent-config` to pick them up.
 The PR that changes a template adds its entry here.
 
+## 2026-12-26 ADR check and PR Decisions section
+
+- `.github/pull_request_template.md`: add the `## Decisions` section after `## Agreed decisions` (copy both from `templates/typescript/.github/pull_request_template.md`). `repo-checks adr` fails an unfilled section or one that does not name ADR numbers or `none`.
+- Add `docs/adr/README.md` from the template (empty index table) and write ADR 0001 for the fit-check answer in a personal repo; work repos set `agentConfig.adr: false` in `package.json`.
+- `repo-checks adr` (part of `all`, so CI): checks ADR filenames, header Status and Date, required sections, README links, existing ADRs changing only their header Status line (label `adr-change-approved` waives it), and human-authored PR bodies' `## Decisions` section. Run `pnpm update @k-b3r/agent-config`; `repo-checks audit` now requires a `docs/adr/NNNN-*.md` and `docs/adr/README.md` unless `agentConfig.adr` is `false`.
+
 ## 2026-12-17 PR template: title hint
 
 - `.github/pull_request_template.md`: add the comment line at the top that gives the PR title format, `<area>: <what it adds>` (lowercase, imperative, no period). Copy the line in, or copy the new file over the old one if you have not edited it. Nothing checks titles; it is a hint only.
