@@ -1,15 +1,28 @@
 # Agent review
 
-How a PR gets its reviewer, and how the review prompt is tested. The workflow that runs it: [ci.md](ci.md#agent-review-and-gate).
+Which PRs get a review and from whom, and how the review prompt is tested. The workflow that runs it: [ci.md](ci.md#agent-review-and-gate).
 
 ## Review tier
 
-Two reviewers, picked by the diff, not by either model. `repo-checks review-tier <base>` prints `claude` when the PR does anything a mistake would make hard to undo: it deletes a file, touches a migration path, adds a `DELETE FROM` / `UPDATE ... SET` / `ALTER TABLE` / `DROP ...` / `TRUNCATE`, changes a file under `agentConfig.claudeReviewPaths` (default `src/modules/*/domain/**` and `src/modules/*/store.ts`, the decisions and the writes), ticks a risk box in the PR body, or carries the label `review-opus`. Everything else gets `deepseek`. The PR body and the label can escalate but never downgrade, and a `claudeReviewPaths` glob list that matches no tracked file warns, so a flat repo cannot send its logic to the cheap reviewer by accident. Labels and body reach the classifier as `REVIEW_PR_LABELS` and `REVIEW_PR_BODY`.
+None or one of two reviewers, picked by the diff, not by either model. `repo-checks review-tier <base>` prints `claude` when the PR does anything a mistake would make hard to undo: it deletes a file, touches a migration path, adds a `DELETE FROM` / `UPDATE ... SET` / `ALTER TABLE` / `DROP ...` / `TRUNCATE`, changes a file under `agentConfig.claudeReviewPaths` (default `src/modules/*/domain/**` and `src/modules/*/store.ts`, the decisions and the writes), ticks a risk box in the PR body, or carries the label `review-opus`. `none` when every changed file is low-risk (below), `deepseek` for the rest. The reasons go to the run log and step summary. The PR body and labels can escalate but never downgrade. `claudeReviewPaths`, `migrationPaths` and `reviewPaths` count from both the base ref's `package.json` and the PR's, so a PR cannot loosen its own review, and a `claudeReviewPaths` glob list that matches no tracked file warns, so a flat repo cannot send its logic to the cheap reviewer by accident. Labels and body reach the classifier as `REVIEW_PR_LABELS` and `REVIEW_PR_BODY`.
 
 `pr-review.yml` runs it first (the `agent-config` checkout's copy, from the caller's cwd and `package.json`; if it fails the PR goes to Claude) and `review-route pick` turns the tier into a model:
 
+### Low-risk (`none`)
+
+Every changed file must be one of these, and none may match `agentConfig.reviewPaths` (globs that always need a review):
+
+- Prose: `*.md`, images, and `.txt` / `.svg` under `docs/`. Not prose: `CODING_STANDARDS.md`, `AGENTS.md`, `CLAUDE.md`, `REVIEW.md`, `CONTEXT.md`, `TOOLS.md`, `SKILL.md`, the PR template, a new module README, and anything under `adr/`, `skills/`, `standards/`, `languages/`, `prompts/`, `.github/`, `.claude/`, `.pi/`, `.agents/`, `.cursor/`, `.codex/`.
+- Styling: `*.css`, `*.scss`.
+- Small code modifications: existing JS/TS files only, at most 60 changed lines over all of them (a judgment, not measured), and only when the base's `claudeReviewPaths` matches a tracked file. Never a test, config, hook, script or file CI runs, public entry, route, API or contract, schema, storage (`store`, `db`), auth, server actions, or a line that changes SQL.
+
+Still a review: a deleted file (Claude), a new directory under `modules/`, any other file type, symlinks and mode changes, an added line that looks like network, process, `eval`, env or secret access, a `## Decisions` naming an ADR, the label `agent-changes-requested`, an empty file list.
+
+### Which reviewer
+
 | tier | `OPENCODE_API_KEY` | reviewer | if it fails |
 |---|---|---|---|
+| none | any | no reviewer | (gate green unless a label holds it) |
 | deepseek | set | DeepSeek (`deepseek-model`, via opencode-go) | job fails, gate blocked |
 | deepseek | missing | Claude (note in the step summary) | job fails |
 | claude | set | Claude | session limit or start-up error before any tool call or post: rerun on DeepSeek, no PR comment (step summary line), marker `reviewer: deepseek-fallback sha=<head>`; any other error fails the job |
@@ -28,4 +41,4 @@ The review prompt checks every claim in the PR body (Intent, Changed, each `## A
 
 ## This repo's own PRs
 
-agent-config's own PRs get no agent review, by design: its `pr-review.yml` is `workflow_call`-only and nothing in this repo calls it, so a human reviews them. Consumer repos get the agent review and gate; the review prompt is regression-tested by `review-seeds` instead.
+agent-config's own PRs are reviewed too: `self-review.yml` calls `pr-review.yml` by local path, and its `agentConfig.claudeReviewPaths` names the hooks, configs, gating scripts, pi extensions and `install.sh`. A PR that changes `pr-review.yml` cannot be reviewed by it (the action skips itself): it shows red with `needs-agent-review` until the owner approves. The review prompt is regression-tested by `review-seeds`.
