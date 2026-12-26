@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { confidenceTier, gateComment, GATE_MARKER, prDiffUnchanged, mergeDecision, mergeIfReady, protectedGate, reviewCovered, reviewReusable, REVIEW_COVERED_STEP, sameChange, workflowGate } from './pr-automation.mjs'
+import { approvalState, gateDecision, confidenceTier, gateComment, GATE_MARKER, prDiffUnchanged, mergeDecision, mergeIfReady, protectedGate, reviewCovered, reviewReusable, REVIEW_COVERED_STEP, sameChange, workflowGate } from './pr-automation.mjs'
 
 const SHA = 'abc123'
 const greenPr = {
@@ -422,4 +422,66 @@ test('protectedGate unflag drops only its own label, once the protected files le
   assert.deepEqual([foreign.result, foreign.edits.length], ['none', 0])
   const still = protectedRun('unflag', { files: ['AGENTS.md'], states: ['flagged'], labels: ['needs-human'] })
   assert.equal(still.result, 'none')
+})
+
+test('mergeDecision holds a PR that needs an agent review until it completed or a human approved', () => {
+  const held = mergeDecision(withLabels('automerge', 'confidence-high', 'needs-agent-review'))
+  assert.deepEqual(failed(held), ['no needs-agent-review, or human-approved'])
+  assert.match(gateComment(held), /agent review that did not complete/)
+  assert.equal(mergeDecision(withLabels('automerge', 'needs-agent-review', 'human-approved')).merge, true)
+})
+
+// event: a push (or open) runs the review job; a label event skips it and judges from the labels.
+const pushed = (review, labels = [], extra = {}) => ({ reviewResult: 'success', review, labels, approvalChecked: true, ...extra })
+const labelled = (labels, extra = {}) => ({ reviewResult: 'skipped', labels, ...extra })
+const NEEDS = 'needs-agent-review'
+
+test('gateDecision table: review evidence, labels and event', () => {
+  const table = [
+    ['tier none', pushed('none'), true],
+    ['completed review', pushed('done'), true],
+    ['review skipped by the action', pushed('skipped', [NEEDS]), false, /workflow file differs/],
+    ['review failed', pushed('failed', [NEEDS]), false, /review failed/],
+    ['review cancelled', pushed('cancelled', [NEEDS]), false, /cancelled/],
+    ['no state reported', pushed('', []), false, /needs an agent review/],
+    ['waived, approval since removed', pushed('waived', [NEEDS]), false, /approval that is gone/],
+    ['job failed', pushed('done', [], { reviewResult: 'failure' }), false, /review failed/],
+    ['job cancelled', pushed('', [NEEDS], { reviewResult: 'cancelled' }), false, /cancelled/],
+    ['done but label still on', pushed('done', [NEEDS]), false, /needs an agent review/],
+    ['failed, approved', pushed('failed', [NEEDS, 'human-approved'], { approval: 'fresh' }), true],
+    ['skipped, approved', pushed('skipped', [NEEDS], { approval: 'fresh' }), true],
+    ['job failed, approved', pushed('', [NEEDS], { reviewResult: 'failure', approval: 'fresh' }), true],
+    ['older approval kept by the job', pushed('done', ['needs-human'], { approval: 'stale' }), true],
+    ['older approval, job died before judging it', pushed('', [NEEDS], { reviewResult: 'failure', approvalChecked: false, approval: 'stale' }), false],
+    ['blocked, approved', pushed('done', ['agent-changes-requested'], { approval: 'fresh' }), false, /requested changes/],
+    ['needs-human', pushed('done', ['needs-human']), false, /human decision/],
+    ['needs-human on tier none', pushed('none', ['needs-human']), false, /human decision/],
+    ['label event, review pending', labelled([NEEDS]), false, /has not completed/],
+    ['label event, reviewed or tier none', labelled([]), true],
+    ['label event, needs-human', labelled(['needs-human']), false, /human decision/],
+    ['label event, approved', labelled([NEEDS, 'human-approved'], { approval: 'stale' }), true],
+    ['label event, blocked', labelled(['agent-changes-requested']), false, /requested changes/],
+  ]
+  for (const [name, input, pass, message] of table) {
+    const result = gateDecision(input)
+    assert.equal(result.pass, pass, `${name}: ${result.message}`)
+    if (message) assert.match(result.message, message, name)
+  }
+})
+
+const approvalGh = ({ labels = ['human-approved'], added = [], created = '2026-01-02T00:00:00Z' }) =>
+  fakeGh({
+    'api repos/o/r/issues/7/labels': JSON.stringify(labels.map((name) => ({ name }))),
+    'api --paginate': added.map((at) => `${at}\n`).join(''),
+    'api repos/o/r/actions/runs/9': `${created}\n`,
+  }).gh
+
+test('approvalState is fresh only for an approval added after the run of this commit started', () => {
+  const state = (options) => approvalState({ repo: 'o/r', pr: 7, runId: 9, gh: approvalGh(options) })
+  assert.equal(state({ labels: [] }), 'absent')
+  assert.equal(state({ added: ['2026-01-03T00:00:00Z'] }), 'fresh')
+  assert.equal(state({ added: ['2026-01-01T00:00:00Z', '2026-01-03T00:00:00Z'] }), 'fresh')
+  assert.equal(state({ added: ['2026-01-01T00:00:00Z'] }), 'stale')
+  assert.equal(state({ added: [] }), 'stale')
+  assert.equal(state({ added: ['2026-01-03T00:00:00Z'], created: '' }), 'stale')
 })
