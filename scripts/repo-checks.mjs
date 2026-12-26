@@ -12,9 +12,11 @@
 //   git-test-env             a repo whose tests call git has a vitest setupFiles entry (in every vitest config)
 //                            that deletes the GIT_* variables git exports to hooks
 
-//   review-tier <base>       prints `claude` when the PR touches an irreversible write, a migration,
-//                            a deleted file or the business-logic paths (`agentConfig.claudeReviewPaths`),
-//                            `deepseek` otherwise (which reviewer to run; not in `all`)
+//   review-tier <base>       which review the PR needs (not in `all`): `claude` when it touches an irreversible
+//                            write, a migration, a deleted file or the business-logic paths
+//                            (`agentConfig.claudeReviewPaths`); `none` when every changed file is low-risk (see
+//                            lowRisk); `deepseek` otherwise. Prints why on stderr. Settings that decide the tier
+//                            are read from <base>'s package.json too, so a PR cannot loosen its own review
 //   workflow-permissions     no workflow grants `permissions: write-all` (least-privilege tokens)
 //   diff-size <base>         the PR changes at most maxDiffLines lines outside lockfiles, generatedPaths and
 //                            moved blocks (override: env ALLOW_LARGE_DIFF=true, CI sets it from label
@@ -53,6 +55,7 @@ const TYPES_ONLY_EXEMPT = ['**/types.ts']
 // mistake would make hard to undo. These are the paths it gets; a repo overrides them in `agentConfig`.
 const CLAUDE_TIER = 'claude'
 const DEEPSEEK_TIER = 'deepseek'
+const NONE_TIER = 'none'
 const DEFAULT_CLAUDE_REVIEW_PATHS = ['src/modules/*/domain/**', 'src/modules/*/store.ts']
 const DEFAULT_MIGRATION_PATHS = ['**/migrations/**', '**/migration/**', 'drizzle/**', 'prisma/**', '**/*.sql']
 // SQL that destroys or rewrites stored data, in the forms a line of code uses. Qualified on purpose:
@@ -61,6 +64,27 @@ const DEFAULT_MIGRATION_PATHS = ['**/migrations/**', '**/migration/**', 'drizzle
 const DESTRUCTIVE_SQL =
   /\bdelete\s+from\b|\bupdate\s+[\w.]+\s+set\b|\balter\s+table\b|\bdrop\s+(?:table|schema|index|view|column|database|type|constraint)\b|\btruncate\s+(?:table\s+)?[\w.]+/i
 const RISK_BOX = /\b(?:money|payment|pricing|billing|auth|permission|credentials?|secrets?|user data|personal data|migration|deletes? data|infra|deployment|weakens?)\b/i
+
+// What needs no AI review (docs/review.md, "Review tier"). Anything these do not name needs one.
+// Changed lines, added plus deleted, over all small code modifications of a PR. A judgment, not measured.
+const MAX_SMALL_CHANGE_LINES = 60
+// Markdown that steers an agent or records a decision is not prose.
+const STEERING_DOC = /(^|\/)(CODING_STANDARDS|AGENTS|CLAUDE|REVIEW|CONTEXT|TOOLS|SKILL|GEMINI)(\.[\w-]+)?\.md$|pull_request_template|(^|\/)(skills|standards|languages|prompts|adr|\.claude|\.pi|\.agents|\.cursor|\.codex|\.github)\//i
+const PROSE_FILE = /\.md$|\.(png|jpe?g|gif|webp|avif|ico)$|^docs\/.*\.(txt|svg)$/i
+const STYLE_FILE = /\.s?css$/i
+const CODE_FILE = /\.[cm]?[jt]sx?$/i
+const ANY_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests?|__tests__|__mocks__|e2e|fixtures)\//i
+// Code a few changed lines can break badly, whatever the repo's core list says: config, entries and
+// contracts, storage, auth, CI and hooks, server mutations.
+const SENSITIVE_CODE = [
+  /(^|\/)(config|configs|hooks|\.[\w-]+|scripts|bin|ci|migrations?|drizzle|prisma|routes?|api|contracts?|store|db|auth)\//i,
+  /(^|\/)[^/]*\.(config|setup)\.[cm]?[jt]s$|(^|\/)\.[^/]+$|\.d\.[cm]?ts$/i,
+  /(^|\/)(index|route|actions|middleware|proxy|store|db|auth|schema|contracts?)\.[cm]?[jt]sx?$|schema[^/]*$/i,
+]
+// An added line that reaches outside the file: network, processes, eval, env, secrets, raw HTML.
+const REACHES_OUT = /\bfetch\s*\(|\bexec(File)?(Sync)?\s*\(|\bspawn(Sync)?\s*\(|child_process|\beval\s*\(|\bnew Function\b|\bprocess\.env\b|\bimport\.meta\.env\b|secret|password|credential|\btoken|api[_-]?key|XMLHttpRequest|innerHTML|<script|url\(\s*['"]?https?:|@import\s+url/i
+// SQL in a line a small change adds or removes: a dropped WHERE is as bad as a new one.
+const TOUCHES_SQL = /\bselect\b.*\bfrom\b|\b(insert\s+into|delete\s+from|(left|inner)\s+join|on\s+conflict|order\s+by|group\s+by)\b|\bwhere\s+[\w."]+\s*([=<>]|in\b|is\b)/i
 
 const DEFAULTS = {
   sourceDirs: ['src', 'server'],
@@ -72,6 +96,8 @@ const DEFAULTS = {
   generatedPaths: [],
   mutationPaths: [],
   claudeReviewPaths: DEFAULT_CLAUDE_REVIEW_PATHS,
+  // Extends what needs a review: these paths are never low-risk.
+  reviewPaths: [],
   migrationPaths: DEFAULT_MIGRATION_PATHS,
   skipPatterns: ['\\.skip\\(', '\\.only\\(', '\\bxit\\(', '\\bxdescribe\\('],
   adr: true,
@@ -243,17 +269,22 @@ export function gitEnvProblems(tests, configs) {
     .map(({ path }) => `${path}: ${callers.length} test file(s) call git (${callers.slice(0, 3).join(', ')}) but no setupFiles entry clears the GIT_* variables; ${fix}`)
 }
 
-// The added lines of a `git diff -U0 --no-prefix` patch, as { path, text }.
-export function addedLines(patch) {
+// The added (or, with '-', removed) lines of a `git diff -U0 --no-prefix` patch, as { path, text }.
+function patchLines(patch, sign) {
   const lines = []
+  const header = sign === '+' ? '+++ ' : '--- '
+  const other = sign === '+' ? '--- ' : '+++ '
   let path = null
   for (const row of patch.split('\n')) {
-    if (row.startsWith('+++ ')) path = row.slice(4).replace(/\t$/, '')
-    else if (row.startsWith('--- ')) continue
-    else if (row.startsWith('+') && path && path !== '/dev/null') lines.push({ path, text: row.slice(1) })
+    if (row.startsWith(header)) path = row.slice(4).replace(/\t$/, '')
+    else if (row.startsWith(other)) continue
+    else if (row.startsWith(sign) && path && path !== '/dev/null') lines.push({ path, text: row.slice(1) })
   }
   return lines
 }
+
+export const addedLines = (patch) => patchLines(patch, '+')
+export const removedLines = (patch) => patchLines(patch, '-')
 
 // The risk boxes a PR body ticked (`- [x] Touches money`), which can only escalate a PR to the dear reviewer.
 export function tickedRiskBoxes(body) {
@@ -263,12 +294,55 @@ export function tickedRiskBoxes(body) {
     .filter((text) => text && RISK_BOX.test(text))
 }
 
-// Which reviewer a PR needs. Deterministic on purpose: a cheap model never decides whether a PR is risky
-// enough for the dear one, and a PR body can escalate but never downgrade (it is the author's text).
-// files: parseNameStatus output; addedLines: addedLines(patch); labels: PR labels; body: PR body.
-export function reviewTier({ files, addedLines: added = [], labels = [], body = '', config = {} }) {
-  const claudePaths = config.claudeReviewPaths ?? DEFAULT_CLAUDE_REVIEW_PATHS
-  const migrationPaths = config.migrationPaths ?? DEFAULT_MIGRATION_PATHS
+// A `## Decisions` section that names an ADR: a structural choice gets a second reader.
+function namesAdr(body) {
+  return body
+    .replace(/\r\n?/g, '\n')
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    .split(/^## /m)
+    .some((part) => /^Decisions[ \t]*\n/.test(part) && /\bADRs?\b|docs\/adr\//i.test(part))
+}
+
+const directoriesOf = (paths) => new Set(paths.flatMap((path) => path.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))))
+
+// Why one changed file needs a review, or the low-risk class it is in: { why } or { kind }.
+function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed, newDirs, reviewPaths, coreListed, ciText }) {
+  const path = paths.at(-1)
+  if (paths.some((p) => matchesAny(p, reviewPaths))) return { why: 'in agentConfig.reviewPaths' }
+  // Symlinks, submodules and mode changes are not what their name says.
+  if (newMode && (newMode !== '100644' && newMode !== '100755')) return { why: 'not a regular file' }
+  if (oldMode && oldMode !== '000000' && oldMode !== newMode) return { why: 'file mode or type changed' }
+  if (newDirs.has(path)) return { why: 'new directory under a modules folder' }
+  const lines = added.filter((line) => line.path === path)
+  const isProse = paths.every((p) => PROSE_FILE.test(p) && !STEERING_DOC.test(p))
+  if (isProse) {
+    if (status === 'A' && /(^|\/)modules\/.*README\.md$/i.test(path)) return { why: 'new module README' }
+    return { kind: 'prose' }
+  }
+  if (paths.every((p) => PROSE_FILE.test(p))) return { why: 'steers agents or records a decision' }
+  if (lines.some(({ text }) => REACHES_OUT.test(text))) return { why: 'adds a network, process, eval, env or secret access' }
+  if (paths.every((p) => STYLE_FILE.test(p))) return { kind: 'styling' }
+  if (!paths.every((p) => CODE_FILE.test(p))) return { why: 'not a low-risk file type' }
+  if (status !== 'M') return { why: 'new, renamed or copied code file' }
+  if (ANY_TEST.test(path)) return { why: 'test change' }
+  if (SENSITIVE_CODE.some((pattern) => pattern.test(path))) return { why: 'config, entry, contract, storage or CI code' }
+  if (ciText.includes(path)) return { why: 'run by CI or a package.json script' }
+  if (!coreListed) return { why: 'code, and claudeReviewPaths matches no file at the base' }
+  if (!changed) return { why: 'no countable lines' }
+  if ([...lines, ...removed.filter((line) => line.path === path)].some(({ text }) => TOUCHES_SQL.test(text))) return { why: 'changes SQL' }
+  return { kind: 'small', changed }
+}
+
+// Which review a PR needs. Deterministic on purpose: a cheap model never decides whether a PR is risky
+// enough for the dear one, and a PR body or label can escalate but never downgrade (the author's text).
+// files: parseRawDiff output plus `changed` lines; addedLines/removedLines: addedLines(patch)/removedLines(patch).
+// config: the PR's agentConfig; baseConfig: the base ref's. Both count for escalation, so a PR cannot
+// loosen its own review. baseFiles: tracked paths at the base; ciText: base workflows and scripts.
+export function reviewTier({ files, addedLines: added = [], removedLines: removed = [], labels = [], body = '', config = {}, baseConfig, baseFiles = [], ciText = '' }) {
+  const configs = baseConfig ? [config, baseConfig] : [config]
+  const both = (key, fallback) => [...new Set(configs.flatMap((c) => c[key] ?? fallback))]
+  const claudePaths = both('claudeReviewPaths', DEFAULT_CLAUDE_REVIEW_PATHS)
+  const migrationPaths = both('migrationPaths', DEFAULT_MIGRATION_PATHS)
   const reasons = new Set()
   for (const { status, paths } of files) {
     const [oldPath, newPath] = paths
@@ -288,7 +362,30 @@ export function reviewTier({ files, addedLines: added = [], labels = [], body = 
   }
   for (const box of tickedRiskBoxes(body)) reasons.add(`PR body box: ${box}`)
   if (labels.includes('review-opus')) reasons.add('label review-opus')
-  return { tier: reasons.size ? CLAUDE_TIER : DEEPSEEK_TIER, reasons: [...reasons] }
+  if (reasons.size) return { tier: CLAUDE_TIER, reasons: [...reasons] }
+
+  const coreList = (baseConfig ?? config).claudeReviewPaths ?? DEFAULT_CLAUDE_REVIEW_PATHS
+  const baseDirs = directoriesOf(baseFiles)
+  const context = {
+    added,
+    removed,
+    ciText,
+    reviewPaths: both('reviewPaths', []),
+    coreListed: baseFiles.some((path) => matchesAny(path, coreList)),
+    newDirs: new Set(files.map(({ paths }) => paths.at(-1)).filter((path) => /(^|\/)modules\//.test(path) && !baseDirs.has(dirname(path)))),
+  }
+  const judged = files.map((file) => ({ path: file.paths.at(-1), ...lowRisk(file, context) }))
+  const why = judged.filter((file) => file.why).map((file) => `${file.path}: ${file.why}`)
+  if (!files.length) why.push('no changed files listed')
+  // Only a reviewer clears its own verdict, so a blocked PR is reviewed again whatever it now holds.
+  if (labels.includes('agent-changes-requested')) why.push('label agent-changes-requested')
+  if (namesAdr(body)) why.push('PR body names an ADR')
+  const small = judged.filter((file) => file.kind === 'small')
+  const smallLines = small.reduce((sum, file) => sum + file.changed, 0)
+  if (smallLines > MAX_SMALL_CHANGE_LINES) why.push(`${smallLines} changed code lines, more than ${MAX_SMALL_CHANGE_LINES}`)
+  if (why.length) return { tier: DEEPSEEK_TIER, reasons: why }
+  const count = (kind) => judged.filter((file) => file.kind === kind).length
+  return { tier: NONE_TIER, reasons: [`low-risk only: ${count('prose')} prose, ${count('styling')} styling, ${small.length} small code file(s) with ${smallLines} changed lines`] }
 }
 
 // files: { path, text } of tracked workflow files. `write-all` hands every token
@@ -386,6 +483,42 @@ function parseNameStatus(nameStatusZ) {
     i += 1 + paths.length
   }
   return entries
+}
+
+// `git diff --raw -z -M`: ":oldmode newmode oldsha newsha S\0path\0", two paths for a rename or copy.
+function parseRawDiff(rawZ) {
+  const tokens = rawZ.split('\0')
+  const entries = []
+  for (let i = 0; i + 1 < tokens.length; ) {
+    const head = tokens[i].match(/^:(\d{6}) (\d{6}) \S+ \S+ ([A-Z])/)
+    if (!head) break
+    const [, oldMode, newMode, status] = head
+    const paths = status === 'R' || status === 'C' ? [tokens[i + 1], tokens[i + 2]] : [tokens[i + 1]]
+    entries.push({ status, paths, oldMode, newMode })
+    i += 1 + paths.length
+  }
+  return entries
+}
+
+// The base ref's settings. No package.json there is an empty config; one that cannot be read throws,
+// and the workflow then reviews with Claude.
+function configAt(ref) {
+  if (!git('ls-tree', '--name-only', ref, '--', 'package.json').trim()) return {}
+  return JSON.parse(showAt(ref, 'package.json')).agentConfig ?? {}
+}
+
+// reviewTier's answer for `base...head`, run from the repo root.
+export function reviewTierFor({ base, head = 'HEAD', labels, body, config }) {
+  const range = `${base}...${head}`
+  const changed = new Map(parseNumstat(git('diff', '--numstat', '-z', '-M', range)).map((entry) => [entry.path, entry.changed]))
+  const files = parseRawDiff(git('diff', '--raw', '-z', '-M', range)).map((file) => ({ ...file, changed: changed.get(file.paths.at(-1)) }))
+  const patch = git('-c', 'core.quotepath=off', 'diff', '-U0', '--no-prefix', '--no-ext-diff', range)
+  const baseFiles = trackedAt(base)
+  const ciText = baseFiles
+    .filter((path) => path === 'package.json' || /^\.github\/workflows\//.test(path))
+    .map((path) => showAt(base, path))
+    .join('\n')
+  return reviewTier({ files, addedLines: addedLines(patch), removedLines: removedLines(patch), labels, body, config, baseConfig: configAt(base), baseFiles, ciText })
 }
 
 // A contract test pins the interface as the plan stated it. The implementer adds tests of
@@ -720,10 +853,8 @@ const COMMANDS = {
   // Prints the tier on stdout (for `$GITHUB_OUTPUT`) and why on stderr. Labels and body come from the
   // workflow: REVIEW_PR_LABELS (comma-separated) and REVIEW_PR_BODY (the PR body, which can only escalate).
   'review-tier'(base, config) {
-    const files = parseNameStatus(git('diff', '--name-status', '-z', '-M', `${base}...HEAD`))
-    const patch = git('-c', 'core.quotepath=off', 'diff', '-U0', '--no-prefix', `${base}...HEAD`)
     const labels = (process.env.REVIEW_PR_LABELS ?? '').split(',').map((label) => label.trim()).filter(Boolean)
-    const { tier, reasons } = reviewTier({ files, addedLines: addedLines(patch), labels, body: process.env.REVIEW_PR_BODY ?? '', config })
+    const { tier, reasons } = reviewTierFor({ base, labels, body: process.env.REVIEW_PR_BODY ?? '', config })
     console.log(tier)
     for (const reason of reasons) console.error(`  ${reason}`)
     // A glob list that matches nothing (a flat repo left on the module default) would quietly send every
