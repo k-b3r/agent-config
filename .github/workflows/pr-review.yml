@@ -251,6 +251,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: k-b3r/agent-config
+          ref: main # without it, a PR to agent-config itself runs its own scripts and standards
           path: .agent-config
 
       # A push makes the confidence label stale: drop the old tier now, so a new commit never
@@ -587,6 +588,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: k-b3r/agent-config
+          ref: main # without it, a PR to agent-config itself runs its own scripts and standards
           path: .agent-config
 
       - name: Check review result and labels

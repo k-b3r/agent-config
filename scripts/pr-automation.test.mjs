@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { approvalState, gateDecision, confidenceTier, gateComment, GATE_MARKER, prDiffUnchanged, mergeDecision, mergeIfReady, protectedGate, reviewCovered, reviewReusable, REVIEW_COVERED_STEP, sameChange, workflowGate } from './pr-automation.mjs'
 
@@ -484,4 +485,11 @@ test('approvalState is fresh only for an approval added after the run of this co
   assert.equal(state({ added: ['2026-01-01T00:00:00Z'] }), 'stale')
   assert.equal(state({ added: [] }), 'stale')
   assert.equal(state({ added: ['2026-01-03T00:00:00Z'], created: '' }), 'stale')
+})
+
+test("pr-review takes its scripts from agent-config's main, never from the PR under review", () => {
+  const workflow = readFileSync(new URL('../.github/workflows/pr-review.yml', import.meta.url), 'utf8')
+  const checkouts = workflow.match(/repository: k-b3r\/agent-config\n.*/g)
+  assert.equal(checkouts.length, 2)
+  for (const checkout of checkouts) assert.match(checkout, /ref: main/)
 })
