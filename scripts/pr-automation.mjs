@@ -192,12 +192,13 @@ export function prDiffUnchanged({ repo, base, before, after, generatedPaths = []
   }
 }
 
-// pr-review's last agent-review step, run only when the review covered the
-// diff: Claude reviewed it, or a diff-unchanged push inherited a covered
-// commit. A green job alone proves nothing: skips succeed too, and before
+// pr-review's agent-review step, run only on evidence that a review completed
+// (review-route outcome): a reviewer finished it, or a diff-unchanged push
+// inherited a covered commit. Renamed from "Mark the diff as reviewed", which
+// also marked heads the action had skipped: those must not count. A green job alone proves nothing: skips succeed too, and before
 // this check a skip after a failed review let PRs merge unreviewed
 // (k-b3r/buy-and-sell-ai#36..#42, 2026-10-06).
-export const REVIEW_COVERED_STEP = 'Mark the diff as reviewed'
+export const REVIEW_COVERED_STEP = 'Record a completed review'
 
 export function reviewCovered({ repo, sha, gh }) {
   try {

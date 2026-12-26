@@ -1,7 +1,10 @@
 # Reusable PR review: an agent reviews against the coding standards, then a
-# gate decides whether the PR can merge or needs a human.
+# gate decides whether the PR can merge or needs a human. Low-risk PRs (tier
+# `none`) get no review. A PR that needs one and did not get one is never green.
 #
 # Labels drive the gate:
+#   needs-agent-review       a review is needed and has not completed for this head. The review job sets
+#                            it first thing and removes it when a review completed or none is needed
 #   agent-changes-requested  agent found blocking issues (it removes it once fixed)
 #   needs-human              agent wants a human decision (business logic, money, data loss, ...).
 #                            The gate also adds it when the PR changes this workflow (the review
@@ -11,13 +14,13 @@
 #   human-approved           a human reviewed a needs-human PR and signs off; dropped on
 #                            any push that changes the PR's diff, so an approval only covers
 #                            the code the human saw (a clean merge of the base, or a push
-#                            that only changes `generated-paths`, keeps it and skips the
-#                            re-review)
+#                            that only changes `generated-paths`, keeps it). It also waives
+#                            `needs-agent-review` and a failed or skipped review
 #
 # Approve by label, or by commenting `/approve` on the PR (repo owner only): that adds
 # `human-approved`, removes `needs-human` (the decision is made; a later push that drops
 # the approval doesn't re-block the PR unless the re-review raises a new decision) and
-# re-runs the failed gate. Labels set with the workflow token don't trigger workflows,
+# re-runs the failed runs (a re-run of an approved head skips the review). Labels set with the workflow token don't trigger workflows,
 # hence the explicit re-run.
 #
 # Caller:
@@ -35,7 +38,7 @@
 #       secrets: inherit   # CLAUDE_CODE_OAUTH_TOKEN, and OPENCODE_API_KEY for the DeepSeek reviewer
 #
 # Reviewer model: `repo-checks review-tier` (run from the consumer's cwd and package.json) decides.
-# `deepseek` tier (most PRs): DeepSeek through opencode-go. `claude` tier (deleted file, migration,
+# `none` tier (every changed file low-risk): no reviewer. `deepseek` tier (most PRs): DeepSeek through opencode-go. `claude` tier (deleted file, migration,
 # destructive SQL, agentConfig.claudeReviewPaths, ticked risk box, label review-opus): Claude. When
 # Claude fails on its session limit or at start-up (see scripts/review-route.mjs), the same review
 # reruns on DeepSeek without a PR comment, and the PR gets the marker `reviewer: deepseek-fallback`
@@ -107,6 +110,9 @@ jobs:
     concurrency:
       group: agent-review-${{ github.event.pull_request.number }}
       cancel-in-progress: true
+    outputs:
+      review: ${{ steps.outcome.outputs.state }}
+      approval_checked: ${{ steps.approval.outcome == 'success' }}
     env:
       # One copy of the prompt, read by every review step (extractPrompt in scripts/review-seeds.mjs
       # finds it by this name).
@@ -225,6 +231,17 @@ jobs:
           decision a human already made on this PR (an "Approved via `/approve`"
           or "Human decision:" comment covers it) unless new commits change it.
     steps:
+      # First, before anything that can fail: until a review completes or turns out not to be needed,
+      # the PR says it lacks one. A job that dies half way leaves the label.
+      - name: Flag the PR as needing a review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh label create needs-agent-review --repo "$REPO" --color D93F0B --description "Needs an agent review that has not completed" 2>/dev/null || true
+          gh pr edit "$PR" --repo "$REPO" --add-label needs-agent-review
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -269,6 +286,7 @@ jobs:
           if ! node .agent-config/scripts/pr-automation.mjs diff-unchanged "$REPO" "$BASE" "$BEFORE" "$AFTER" $GENERATED_PATHS; then
             exit 0
           fi
+          echo "same=true" >> "$GITHUB_OUTPUT"
           # Skipping is safe only if the previous commit's diff was reviewed
           # and did not block (a blocked verdict may be stale: re-review).
           if node .agent-config/scripts/pr-automation.mjs review-reusable "$REPO" "$BEFORE" "$PR"; then
@@ -278,14 +296,22 @@ jobs:
             echo "PR diff unchanged, but no passing review covers it: reviewing"
           fi
 
+      # `stale`: added before this run's push. A re-run keeps the run's creation time, so an
+      # approval given since the push survives it, and then the review is not repeated.
       - name: Drop approval of older commits
-        if: github.event.action == 'synchronize' && steps.diff.outputs.unchanged != 'true'
+        id: approval
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          SAME_DIFF: ${{ steps.diff.outputs.same }}
         run: |
-          if gh pr view "$PR" --repo "$REPO" --json labels -q '.labels[].name' | grep -qx human-approved; then
+          state=$(node .agent-config/scripts/pr-automation.mjs approval "$REPO" "$PR" "$GITHUB_RUN_ID")
+          if [ "$state" = fresh ] && [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo "waived=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$ACTION" = synchronize ] && [ "$SAME_DIFF" != true ] && [ "$state" = stale ]; then
             gh pr edit "$PR" --repo "$REPO" --remove-label human-approved
             gh pr comment "$PR" --repo "$REPO" --body "New commits changed this PR's diff: removed \`human-approved\`. Re-approve if the review still needs a human."
           fi
@@ -311,7 +337,7 @@ jobs:
       # from this workflow; a failure to classify (no package.json, bad base) picks the stricter reviewer.
       - name: Pick the reviewer
         id: route
-        if: steps.diff.outputs.unchanged != 'true'
+        if: steps.diff.outputs.unchanged != 'true' && steps.approval.outputs.waived != 'true'
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
           REVIEW_PR_BODY: ${{ github.event.pull_request.body }}
@@ -326,6 +352,8 @@ jobs:
             echo "::warning::review-tier failed, reviewing with Claude: $(tail -n 3 /tmp/review-tier.log | tr '\n' ' ')"
           fi
           export REVIEW_TIER="$tier"
+          echo "review tier: $tier"
+          cat /tmp/review-tier.log
           node .agent-config/scripts/review-route.mjs pick | tee -a "$GITHUB_OUTPUT"
           {
             echo "review tier: $tier"
@@ -472,12 +500,36 @@ jobs:
           echo "::error::Claude review failed and no DeepSeek fallback completed it"
           exit 1
 
+      # A successful reviewer step is not proof: the action skips itself and still succeeds. The
+      # decision is review-route's reviewOutcome; the gate reads it.
+      - name: Judge whether a review completed
+        id: outcome
+        if: always()
+        env:
+          REVIEW_TIER: ${{ steps.route.outputs.tier }}
+          UNCHANGED: ${{ steps.diff.outputs.unchanged }}
+          WAIVED: ${{ steps.approval.outputs.waived }}
+          CLAUDE_OUTCOME: ${{ steps.claude.outcome }}
+          CLAUDE_FILE: ${{ steps.claude.outputs.execution_file }}
+          DEEPSEEK_OUTCOME: ${{ steps.deepseek.outcome }}
+          DEEPSEEK_FILE: ${{ steps.deepseek.outputs.execution_file }}
+        run: |
+          node .agent-config/scripts/review-route.mjs outcome | tee -a "$GITHUB_OUTPUT"
+          sed -n 's/^reason=/agent review: /p' "$GITHUB_OUTPUT" | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+
       # The marker review-covered looks for on the next push (scripts/pr-automation.mjs
-      # REVIEW_COVERED_STEP; keep the names in sync). Runs only when a reviewer
-      # (Claude or DeepSeek) reviewed this diff or a covered review carried over.
-      - name: Mark the diff as reviewed
-        if: steps.diff.outputs.unchanged == 'true' || steps.claude.outcome == 'success' || steps.deepseek.outcome == 'success'
+      # REVIEW_COVERED_STEP; keep the names in sync).
+      - name: Record a completed review
+        if: steps.outcome.outputs.state == 'done'
         run: echo "review covers this diff"
+
+      - name: Drop needs-agent-review
+        if: steps.outcome.outputs.state == 'done' || steps.outcome.outputs.state == 'none'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: gh pr edit "$PR" --repo "$REPO" --remove-label needs-agent-review
 
       # The skipped re-review leaves the new head without a proof verdict; repeat the reviewed
       # commit's, or confidence would be capped at medium after every upkeep merge. Informational.
@@ -524,37 +576,34 @@ jobs:
     if: >-
       always() && github.event_name == 'pull_request' && !github.event.pull_request.draft &&
       ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-      contains(fromJSON('["agent-changes-requested", "needs-human", "human-approved"]'), github.event.label.name))
+      contains(fromJSON('["agent-changes-requested", "needs-human", "human-approved", "needs-agent-review"]'), github.event.label.name))
     runs-on: ubuntu-slim
     timeout-minutes: 5
     permissions:
+      contents: read
       pull-requests: read
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: k-b3r/agent-config
+          path: .agent-config
+
       - name: Check review result and labels
         env:
           GH_TOKEN: ${{ github.token }}
           REVIEW_RESULT: ${{ needs.agent-review.result }}
+          REVIEW_STATE: ${{ needs.agent-review.outputs.review }}
+          APPROVAL_CHECKED: ${{ needs.agent-review.outputs.approval_checked }}
         run: |
           if [ "$REVIEW_RESULT" = "failure" ] || [ "$REVIEW_RESULT" = "cancelled" ]; then
             # Name the step that failed, so a red gate says why without opening the run.
             failed=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/jobs" \
               --jq '[.jobs[] | select(.name | test("agent-review")) | .steps[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .name] | join("; ")' 2>/dev/null || true)
-            echo "::error::agent review did not complete ($REVIEW_RESULT); failed step: ${failed:-unknown, see the agent-review job}"
-            exit 1
+            echo "::warning::agent-review job: $REVIEW_RESULT; failed step: ${failed:-unknown, see the agent-review job}"
           fi
-          # Read labels fresh: the agent's own label edits don't trigger workflows.
-          labels=$(gh pr view ${{ github.event.pull_request.number }} --repo ${{ github.repository }} --json labels -q '.labels[].name')
-          has() { printf '%s\n' "$labels" | grep -qx "$1"; }
-          if has agent-changes-requested; then
-            echo "::error::agent requested changes, see the review comments"
-            exit 1
-          fi
-          if has needs-human && ! has human-approved; then
-            echo "::error::needs a human decision, see the review summary; add the human-approved label once reviewed"
-            exit 1
-          fi
-          echo "gate passed"
+          # Labels are read fresh: the agent's own label edits don't trigger workflows.
+          RUN_ID=$GITHUB_RUN_ID node .agent-config/scripts/pr-automation.mjs gate ${{ github.repository }} ${{ github.event.pull_request.number }}
 
   approve:
     # `/approve` from the repo owner only; anyone else's comment is ignored.
@@ -569,7 +618,7 @@ jobs:
       pull-requests: write
       issues: write
     steps:
-      - name: Label and re-run the failed gate
+      - name: Label and re-run the failed runs
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -577,14 +626,18 @@ jobs:
           # In a called workflow this is the caller's file: owner/repo/<path>@<ref>.
           WORKFLOW_REF: ${{ github.workflow_ref }}
         run: |
+          # Removed first, so adding it again records when this approval was given (the gate compares it with the push).
+          gh pr edit "$PR" --repo "$REPO" --remove-label human-approved || true
           gh pr edit "$PR" --repo "$REPO" --add-label human-approved --remove-label needs-human
           sha=$(gh pr view "$PR" --repo "$REPO" --json headRefOid -q .headRefOid)
           path=${WORKFLOW_REF#*/*/}
           path=${path%@*}
-          run_id=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
-            -q "[.workflow_runs[] | select(.path == \"$path\")][0] | select(.conclusion == \"failure\") | .id")
-          if [ -n "$run_id" ]; then
-            gh run rerun "$run_id" --repo "$REPO" --failed
+          run_ids=$(gh api "repos/$REPO/actions/runs?head_sha=$sha&event=pull_request&per_page=100" \
+            -q ".workflow_runs[] | select(.path == \"$path\" and (.conclusion == \"failure\" or .conclusion == \"cancelled\")) | .id")
+          if [ -n "$run_ids" ]; then
+            for run_id in $run_ids; do
+              gh run rerun "$run_id" --repo "$REPO" --failed || echo "::warning::could not re-run $run_id"
+            done
             gh pr comment "$PR" --repo "$REPO" --body "Approved via \`/approve\`: added \`human-approved\`, removed \`needs-human\`, re-running the gate."
           else
             gh pr comment "$PR" --repo "$REPO" --body "Approved via \`/approve\`: added \`human-approved\`, removed \`needs-human\` (no failed gate run to re-run)."

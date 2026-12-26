@@ -1,6 +1,6 @@
 # Reusable auto-merge: merges a PR labelled `automerge` once every check on its
 # head is green, the review gate passed, it is current with its base and it carries
-# `confidence-high` (no `needs-human`, unless `human-approved`). A
+# `confidence-high` (no `needs-human` or `needs-agent-review`, unless `human-approved`). A
 # small merge queue together with pr-upkeep.yml's update-branches job. Private
 # free-plan repos can't use GitHub's native auto-merge (it needs required checks).
 #
