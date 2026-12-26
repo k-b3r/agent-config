@@ -828,6 +828,8 @@ test('decisionProblems requires exact ## Decisions as none or ADR numbers that e
   assert.deepEqual(decisionProblems('## Decisions\r\n\r\n- None.\r\n', ['0001']), [])
   assert.deepEqual(decisionProblems('## Decisions\n\nADR 0001: flat, because small\n', ['0001']), [])
   assert.match(decisionProblems('## Decisions\n\nADR 0009: x\n', ['0001']).join('\n'), /ADR 0009 is not in docs\/adr/)
+  assert.match(decisionProblems('## Decisions\n\nADR 0001, 0009: x\n', ['0001']).join('\n'), /ADR 0009 is not in docs\/adr/)
+  assert.match(decisionProblems('## Decisions\n\nADRs 0001 and 0009: x\n', ['0001']).join('\n'), /ADR 0009 is not in docs\/adr/)
   assert.match(decisionProblems('## Decisions\n\n<!-- guidance -->\n', ['0001']).join('\n'), /empty/)
   assert.match(decisionProblems('## Decisions\n\nSomething else\n', ['0001']).join('\n'), /must be "none" or name at least one "ADR NNNN"/)
 })

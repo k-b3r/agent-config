@@ -497,7 +497,8 @@ export function decisionProblems(body, adrNumbers) {
   const content = raw.replace(/<!--[\s\S]*?(?:-->|$)/g, '').trim()
   if (!content) return ['PR body: "## Decisions" section is empty (write "none" or name at least one "ADR NNNN")']
   if (/^(?:-\s+)?none\.?$/i.test(content)) return []
-  const named = [...content.matchAll(/\bADR\s+(\d{4})\b/gi)].map((match) => match[1])
+  // One `ADR` may lead a list (`ADR 0001, 0009`): every number in it counts.
+  const named = [...content.matchAll(/\bADRs?\s+(\d{4}\b(?:(?:\s*,\s*|\s+and\s+|\s*,\s*and\s+)\d{4}\b)*)/gi)].flatMap((match) => match[1].match(/\d{4}/g))
   if (!named.length) return ['PR body: "## Decisions" must be "none" or name at least one "ADR NNNN"']
   const existing = new Set(adrNumbers)
   return [...new Set(named)]
