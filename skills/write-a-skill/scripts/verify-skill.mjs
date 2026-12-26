@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url'
 
 const DEFAULT_RUNS = 3
 const RUN_TIMEOUT_MS = 300_000
-const DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash'
+const DEFAULT_MODEL = 'opencode-go/deepseek-v4.1-flash-fast'
 // The copy under test gets this suffix so an installed skill of the same name can't stand in for it.
 const NAME_SUFFIX = '-verify'
 

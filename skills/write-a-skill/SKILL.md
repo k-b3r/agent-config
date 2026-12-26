@@ -51,7 +51,7 @@ node ~/.pi/agent/skills/write-a-skill/scripts/verify-skill.mjs <skill-dir> \
   --allow "read,write,bash"
 ```
 
-It copies the skill in as `<name>-verify` and loads only that copy (`--no-skills --skill`), so an installed one can't stand in. Pi has no Skill tool: "loaded" means the transcript shows a read of its `SKILL.md`. Default model `opencode-go/deepseek-v4.1-flash`; `--model` overrides. It prints `loaded n/N  check n/N` per prompt, then `PASS` or `FAIL`. Transcripts stay in the printed work dir.
+It copies the skill in as `<name>-verify` and loads only that copy (`--no-skills --skill`), so an installed one can't stand in. Pi has no Skill tool: "loaded" means the transcript shows a read of its `SKILL.md`. Default model `opencode-go/deepseek-v4.1-flash-fast`; `--model` overrides. It prints `loaded n/N  check n/N` per prompt, then `PASS` or `FAIL`. Transcripts stay in the printed work dir.
 - Not loaded: the description doesn't match how people ask. Add their phrasing and rerun.
 - Loaded but check fails: read the transcript; the body is unclear or contradicts itself.
 - Runs are real sessions: keep runs and prompts few. A skill that needs network, GitHub or a tracker can't run in a scratch repo; verify those on the next real use and say so.

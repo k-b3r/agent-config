@@ -72,7 +72,7 @@ on:
           `repo-checks review-tier` does not send to Claude, and stands in for Claude when
           Claude hits its session limit or fails at start-up.
         type: string
-        default: deepseek-v4.1-flash
+        default: deepseek-v4.1-flash-fast
       allowed-bots:
         description: >-
           Comma-separated bot accounts whose pushes still get a review (claude-code-action
