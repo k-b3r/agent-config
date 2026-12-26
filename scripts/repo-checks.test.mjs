@@ -7,11 +7,14 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import {
   addedLines,
+  adrFileProblems,
+  adrHistoryProblems,
   auditWiring,
   changedContractTests,
   protectionWarning,
   checkCommitMessage,
   countEscapeHatches,
+  decisionProblems,
   diffSize,
   entriesWithoutScript,
   escapeHatchGrowth,
@@ -159,6 +162,8 @@ const wiredRepo = {
   '.github/workflows/ci.yml': 'uses: k-b3r/agent-config/.github/workflows/ci-typescript.yml@main',
   '.github/workflows/pr-review.yml':
     'on:\n  issue_comment:\njobs:\n  review:\n    uses: k-b3r/agent-config/.github/workflows/pr-review.yml@main',
+  'docs/adr/README.md': '# Decisions\n\n| # | Decision | Status |\n| --- | --- | --- |\n| [0001](0001-fit.md) | Fit | accepted |\n',
+  'docs/adr/0001-fit.md': '# 0001: Fit\n\nStatus: accepted\nDate: 2026-01-01\n\n## Context\nC.\n\n## Decision\nD.\n\n## Alternatives\nA.\n\n## Consequences\nN.\n',
   'package.json': JSON.stringify({
     scripts: { check: '', lint: '', typecheck: '', test: '', 'format:check': '', depcruise: '', knip: '' },
     devDependencies: { '@k-b3r/agent-config': 'github:k-b3r/agent-config' },
@@ -182,7 +187,6 @@ test('auditWiring names each missing piece and the rule it enforces', () => {
   const { 'lefthook.yml': _, 'CONTEXT.md': __, ...repo } = wiredRepo
   repo['.env'] = 'SECRET=1'
   assert.deepEqual(auditWiring(repo), [
-    'Architecture: CONTEXT.md "## Architecture" section or docs/adr/ records the fit check',
     'Security: no .env file is tracked (found .env)',
     'Workflow: lefthook.yml runs pnpm check on pre-push',
     'Security: lefthook.yml scans staged changes with gitleaks on pre-commit',
@@ -228,6 +232,32 @@ test('repo-checks audit flags a repo whose AGENTS.md does not mention the standa
   const { code, out } = repoChecksIn(committedRepo({ ...files, 'AGENTS.md': 'Project notes.' }), 'audit')
   assert.equal(code, 1, out)
   assert.match(out, /AGENTS\.md or CLAUDE\.md points to CODING_STANDARDS\.md/)
+})
+
+test('auditWiring requires an ADR and its README unless agentConfig.adr is false, naming the opt out', () => {
+  const { 'docs/adr/README.md': _, 'docs/adr/0001-fit.md': __, ...repo } = wiredRepo
+  const missingBoth = auditWiring(repo)
+  assert.equal(missingBoth.length, 1)
+  assert.match(missingBoth[0], /^Architecture:/)
+  assert.match(missingBoth[0], /agentConfig\.adr/)
+  assert.match(auditWiring({ ...repo, 'docs/adr/README.md': '' })[0], /agentConfig\.adr/)
+  assert.match(auditWiring({ ...repo, 'docs/adr/0001-fit.md': '' })[0], /agentConfig\.adr/)
+})
+
+test('auditWiring accepts a work repo with agentConfig.adr false and a CONTEXT.md ## Architecture section', () => {
+  const { 'docs/adr/README.md': _, 'docs/adr/0001-fit.md': __, ...rest } = wiredRepo
+  const pkg = JSON.parse(rest['package.json'])
+  pkg.agentConfig.adr = false
+  assert.deepEqual(auditWiring({ ...rest, 'package.json': JSON.stringify(pkg) }), [])
+})
+
+test('auditWiring flags agentConfig.adr false without a CONTEXT.md ## Architecture section', () => {
+  const { 'docs/adr/README.md': _, 'docs/adr/0001-fit.md': __, 'CONTEXT.md': ___, ...rest } = wiredRepo
+  const pkg = JSON.parse(rest['package.json'])
+  pkg.agentConfig.adr = false
+  assert.deepEqual(auditWiring({ ...rest, 'package.json': JSON.stringify(pkg) }), [
+    'Architecture: CONTEXT.md needs an "## Architecture" section when agentConfig.adr is false',
+  ])
 })
 
 test('auditWiring flags a repo without a pull request template', () => {
@@ -719,6 +749,195 @@ test('protectionWarning warns only for a public repo known to be unprotected', (
   assert.equal(protectionWarning('public', null), null)
   assert.equal(protectionWarning('private', false), null)
   assert.equal(protectionWarning(null, null), null)
+})
+
+const validAdr = (title = 'Fit') => `# 0001: ${title}\n\nStatus: accepted\nDate: 2026-01-01\n\n## Context\nC.\n\n## Decision\nD.\n\n## Alternatives\nA.\n\n## Consequences\nN.\n`
+const ADR_README = '# Decisions\n\n| # | Decision | Status |\n| --- | --- | --- |\n| [0001](0001-fit.md) | Fit | accepted |\n'
+
+test('adrFileProblems passes well-formed ADRs linked from the README', () => {
+  assert.deepEqual(adrFileProblems([{ path: 'docs/adr/0001-fit.md', text: validAdr() }], ADR_README), [])
+})
+
+test('adrFileProblems passes a repo with no docs/adr at all', () => {
+  assert.deepEqual(adrFileProblems([], null), [])
+})
+
+test('adrFileProblems flags bad ADR names and duplicate numbers', () => {
+  const files = [
+    { path: 'docs/adr/1-bad.md', text: validAdr() },
+    { path: 'docs/adr/0002-Bad_Name.md', text: validAdr() },
+    { path: 'docs/adr/0001-fit.md', text: validAdr() },
+    { path: 'docs/adr/0001-other.md', text: validAdr() },
+  ]
+  const problems = adrFileProblems(files, ADR_README)
+  assert.ok(problems.some((p) => p.includes('docs/adr/1-bad.md') && p.includes('NNNN-title.md')))
+  assert.ok(problems.some((p) => p.includes('docs/adr/0002-Bad_Name.md') && p.includes('NNNN-title.md')))
+  assert.match(problems.join('\n'), /duplicate ADR number 0001/)
+})
+
+test('adrFileProblems flags a missing header Status or Date and a body Status line does not count', () => {
+  const missingStatus = '# 0001: Fit\n\nDate: 2026-01-01\n\n## Context\nStatus: accepted\n\n## Decision\nD.\n\n## Alternatives\nA.\n\n## Consequences\nN.\n'
+  const problems = adrFileProblems([{ path: 'docs/adr/0001-fit.md', text: missingStatus }], ADR_README)
+  assert.match(problems.join('\n'), /0001-fit\.md: header needs a non-empty Status: line/)
+  const missingDate = validAdr().replace('Date: 2026-01-01\n', 'Date:   \n')
+  assert.match(adrFileProblems([{ path: 'docs/adr/0001-fit.md', text: missingDate }], ADR_README).join('\n'), /header needs a non-empty Date: line/)
+})
+
+test('adrFileProblems flags a missing or empty required section', () => {
+  const emptyDecision = validAdr().replace('## Decision\nD.\n', '## Decision\n\n')
+  const missingAlternatives = validAdr().replace('## Alternatives\nA.\n\n', '')
+  assert.match(adrFileProblems([{ path: 'docs/adr/0001-fit.md', text: emptyDecision }], ADR_README).join('\n'), /missing a non-empty "## Decision" section/)
+  assert.match(adrFileProblems([{ path: 'docs/adr/0001-fit.md', text: missingAlternatives }], ADR_README).join('\n'), /missing a non-empty "## Alternatives" section/)
+})
+
+test('adrFileProblems requires docs/adr/README.md and a link to every ADR', () => {
+  const adrs = [{ path: 'docs/adr/0001-fit.md', text: validAdr() }]
+  assert.deepEqual(adrFileProblems(adrs, null), ['docs/adr/README.md: missing ADR index (link every ADR file)'])
+  assert.deepEqual(adrFileProblems(adrs, '# Decisions\n'), ['docs/adr/README.md: does not link 0001-fit.md'])
+  assert.deepEqual(adrFileProblems(adrs, '# Decisions\n\n- [Fit](docs/adr/0001-fit.md)\n'), [])
+})
+
+test('adrHistoryProblems allows a header Status line change but not any other edit', () => {
+  const base = [{ path: 'docs/adr/0001-fit.md', text: validAdr() }]
+  const statusChange = [{ path: 'docs/adr/0001-fit.md', text: validAdr().replace('Status: accepted', 'Status: superseded') }]
+  assert.deepEqual(adrHistoryProblems(base, statusChange), [])
+  const bodyEdit = [{ path: 'docs/adr/0001-fit.md', text: validAdr().replace('D.', 'Different decision.') }]
+  assert.match(adrHistoryProblems(base, bodyEdit).join('\n'), /0001-fit\.md: existing ADR changed beyond its header Status: line/)
+  const bodyStatus = validAdr().replace('N.', 'Status: draft')
+  const bodyStatusChange = bodyStatus.replace('Status: draft', 'Status: final')
+  assert.match(
+    adrHistoryProblems(
+      [{ path: 'docs/adr/0001-fit.md', text: bodyStatus }],
+      [{ path: 'docs/adr/0001-fit.md', text: bodyStatusChange }],
+    ).join('\n'),
+    /changed beyond its header Status: line/,
+  )
+})
+
+test('adrHistoryProblems flags deleted and renamed ADRs and lets new ADRs be edited freely', () => {
+  const base = [{ path: 'docs/adr/0001-fit.md', text: validAdr() }]
+  assert.match(adrHistoryProblems(base, []).join('\n'), /0001-fit\.md: existing ADR is deleted or renamed/)
+  assert.match(adrHistoryProblems(base, [{ path: 'docs/adr/0002-fit.md', text: validAdr() }]).join('\n'), /deleted or renamed/)
+  assert.deepEqual(adrHistoryProblems([], base), [])
+})
+
+test('decisionProblems requires exact ## Decisions as none or ADR numbers that exist', () => {
+  assert.match(decisionProblems('## Intent\nx', ['0001']).join('\n'), /missing "## Decisions" section/)
+  assert.match(decisionProblems('## Agreed decisions\n\nADR 0001: x\n', ['0001']).join('\n'), /missing "## Decisions" section/)
+  assert.deepEqual(decisionProblems('## Decisions\n\nnone\n', ['0001']), [])
+  assert.deepEqual(decisionProblems('## Decisions\r\n\r\n- None.\r\n', ['0001']), [])
+  assert.deepEqual(decisionProblems('## Decisions\n\nADR 0001: flat, because small\n', ['0001']), [])
+  assert.match(decisionProblems('## Decisions\n\nADR 0009: x\n', ['0001']).join('\n'), /ADR 0009 is not in docs\/adr/)
+  assert.match(decisionProblems('## Decisions\n\n<!-- guidance -->\n', ['0001']).join('\n'), /empty/)
+  assert.match(decisionProblems('## Decisions\n\nSomething else\n', ['0001']).join('\n'), /must be "none" or name at least one "ADR NNNN"/)
+})
+
+// A repo with a base commit, then a feature branch to make PR commits on.
+function adrTestRepo(files) {
+  const repo = mkdtempSync(join(tmpdir(), 'adr-'))
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { stdio: 'ignore' })
+  const write = (path, text) => {
+    mkdirSync(join(repo, path, '..'), { recursive: true })
+    writeFileSync(join(repo, path), text)
+  }
+  for (const [path, text] of Object.entries(files)) write(path, text)
+  git('init', '-q', '-b', 'main')
+  git('add', '-A')
+  git('commit', '-qm', 'base')
+  git('checkout', '-qb', 'feature')
+  return { repo, git, write }
+}
+
+const ADR_BASE_FILES = {
+  'package.json': '{}',
+  'docs/adr/README.md': ADR_README,
+  'docs/adr/0001-fit.md': validAdr(),
+}
+
+function repoChecksWithEnv(repo, env, ...args) {
+  const script = fileURLToPath(new URL('./repo-checks.mjs', import.meta.url))
+  return spawnSync('node', [script, ...args], { cwd: repo, encoding: 'utf8', env: { ...process.env, ...env } })
+}
+
+test('repo-checks adr passes a repo of well-formed ADRs and runs inside all', () => {
+  const { repo } = adrTestRepo(ADR_BASE_FILES)
+  const result = repoChecksIn(repo, 'adr', 'main')
+  assert.equal(result.code, 0, result.out)
+  assert.match(repoChecksIn(repo, 'all', 'main').out, /adr:/)
+})
+
+test('repo-checks adr lets new ADRs be edited freely and allows a header Status change on an old one', () => {
+  const { repo, git, write } = adrTestRepo(ADR_BASE_FILES)
+  const newAdr = validAdr('New').replace('# 0001:', '# 0002:')
+  write('docs/adr/0002-new.md', newAdr)
+  write('docs/adr/README.md', `${ADR_README}| [0002](0002-new.md) | New | accepted |\n`)
+  git('add', '-A')
+  git('commit', '-qm', 'add adr 0002')
+  write('docs/adr/0002-new.md', newAdr.replace('D.', 'Edited freely.'))
+  write('docs/adr/0001-fit.md', validAdr().replace('Status: accepted', 'Status: superseded'))
+  git('commit', '-qam', 'edit new adr and supersede old status')
+  const result = repoChecksIn(repo, 'adr', 'main')
+  assert.equal(result.code, 0, result.out)
+})
+
+test('repo-checks adr fails an edited old ADR and only ALLOW_ADR_CHANGES waives that rule', () => {
+  const { repo, git, write } = adrTestRepo(ADR_BASE_FILES)
+  write('docs/adr/0001-fit.md', validAdr().replace('D.', 'Rewritten.'))
+  git('commit', '-qam', 'edit old adr')
+  const failed = repoChecksIn(repo, 'adr', 'main')
+  assert.equal(failed.code, 1, failed.out)
+  assert.match(failed.out, /0001-fit\.md: existing ADR changed beyond its header Status: line/)
+  const waived = repoChecksWithEnv(repo, { ALLOW_ADR_CHANGES: 'true' }, 'adr', 'main')
+  assert.equal(waived.status, 0, waived.stderr)
+  const stillChecked = repoChecksWithEnv(
+    repo,
+    { ALLOW_ADR_CHANGES: 'true', CHECK_DECISIONS: 'true', PR_BODY: '## Intent\nx' },
+    'adr',
+    'main',
+  )
+  assert.equal(stillChecked.status, 1, stillChecked.stdout)
+  assert.match(stillChecked.stderr, /edit the PR body, then push or close and reopen the PR/)
+})
+
+test('repo-checks adr fails a deleted ADR', () => {
+  const { repo, git } = adrTestRepo(ADR_BASE_FILES)
+  execFileSync('git', ['-C', repo, 'rm', '-q', 'docs/adr/0001-fit.md'])
+  git('commit', '-qm', 'delete adr')
+  const result = repoChecksIn(repo, 'adr', 'main')
+  assert.equal(result.code, 1, result.out)
+  assert.match(result.out, /0001-fit\.md: existing ADR is deleted or renamed/)
+})
+
+test('repo-checks adr checks the PR body only with CHECK_DECISIONS=true and explains the event body is stale', () => {
+  const { repo } = adrTestRepo(ADR_BASE_FILES)
+  const unset = repoChecksWithEnv(repo, { CHECK_DECISIONS: 'false', PR_BODY: '' }, 'adr', 'main')
+  assert.equal(unset.status, 0, unset.stderr)
+  const missing = repoChecksWithEnv(repo, { CHECK_DECISIONS: 'true', PR_BODY: '## Intent\nx' }, 'adr', 'main')
+  assert.equal(missing.status, 1, missing.stdout)
+  assert.match(missing.stderr, /missing "## Decisions" section/)
+  assert.match(missing.stderr, /edit the PR body, then push or close and reopen the PR \(a re-run sees the old body\)/)
+  const unfilled = repoChecksWithEnv(
+    repo,
+    { CHECK_DECISIONS: 'true', PR_BODY: '## Decisions\r\n\r\n<!-- Write `none` or `ADR 0011: ...` -->\r\n' },
+    'adr',
+    'main',
+  )
+  assert.equal(unfilled.status, 1, unfilled.stdout)
+  assert.match(unfilled.stderr, /empty/)
+  const good = repoChecksWithEnv(repo, { CHECK_DECISIONS: 'true', PR_BODY: '## Decisions\r\n\r\nnone\r\n' }, 'adr', 'main')
+  assert.equal(good.status, 0, good.stderr)
+  const named = repoChecksWithEnv(repo, { CHECK_DECISIONS: 'true', PR_BODY: '## Decisions\n\nADR 0001: fit, because small\n' }, 'adr', 'main')
+  assert.equal(named.status, 0, named.stderr)
+})
+
+test('repo-checks adr skips the whole command when agentConfig.adr is false', () => {
+  const { repo } = adrTestRepo({
+    'package.json': JSON.stringify({ agentConfig: { adr: false } }),
+    'docs/adr/bad.md': 'not an adr\n',
+  })
+  const result = repoChecksWithEnv(repo, { CHECK_DECISIONS: 'true', PR_BODY: '' }, 'adr', 'main')
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /adr: skipped \(agentConfig\.adr is false\)/)
 })
 
 test('repo-checks contracts-unmodified catches a contract test edited in a later commit of the same PR', () => {
