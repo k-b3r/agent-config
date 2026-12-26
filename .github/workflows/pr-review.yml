@@ -4,7 +4,8 @@
 #
 # Labels drive the gate:
 #   needs-agent-review       a review is needed and has not completed for this head. The review job sets
-#                            it first thing and removes it when a review completed or none is needed
+#                            it first thing and removes it when a review completed or none is needed.
+#                            Removing it by hand does not turn the gate green: it looks for that step
 #   agent-changes-requested  agent found blocking issues (it removes it once fixed)
 #   needs-human              agent wants a human decision (business logic, money, data loss, ...).
 #                            The gate also adds it when the PR changes this workflow (the review
@@ -14,8 +15,9 @@
 #   human-approved           a human reviewed a needs-human PR and signs off; dropped on
 #                            any push that changes the PR's diff, so an approval only covers
 #                            the code the human saw (a clean merge of the base, or a push
-#                            that only changes `generated-paths`, keeps it). It also waives
-#                            `needs-agent-review` and a failed or skipped review
+#                            that only changes `generated-paths`, keeps it). Given after the head
+#                            was pushed, it also waives `needs-agent-review` and a failed or
+#                            skipped review; carried from an earlier head, only `needs-human`
 #
 # Approve by label, or by commenting `/approve` on the PR (repo owner only): that adds
 # `human-approved`, removes `needs-human` (the decision is made; a later push that drops
@@ -112,7 +114,6 @@ jobs:
       cancel-in-progress: true
     outputs:
       review: ${{ steps.outcome.outputs.state }}
-      approval_checked: ${{ steps.approval.outcome == 'success' }}
     env:
       # One copy of the prompt, read by every review step (extractPrompt in scripts/review-seeds.mjs
       # finds it by this name).
@@ -287,7 +288,6 @@ jobs:
           if ! node .agent-config/scripts/pr-automation.mjs diff-unchanged "$REPO" "$BASE" "$BEFORE" "$AFTER" $GENERATED_PATHS; then
             exit 0
           fi
-          echo "same=true" >> "$GITHUB_OUTPUT"
           # Skipping is safe only if the previous commit's diff was reviewed
           # and did not block (a blocked verdict may be stale: re-review).
           if node .agent-config/scripts/pr-automation.mjs review-reusable "$REPO" "$BEFORE" "$PR"; then
@@ -297,22 +297,22 @@ jobs:
             echo "PR diff unchanged, but no passing review covers it: reviewing"
           fi
 
-      # `stale`: added before this run's push. A re-run keeps the run's creation time, so an
-      # approval given since the push survives it, and then the review is not repeated.
+      # `stale` (pr-automation approvalState): it covers neither this head's push nor this diff. Checked on
+      # every event, since a draft's push runs no job. A re-run of a freshly approved head skips the review.
       - name: Drop approval of older commits
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          ACTION: ${{ github.event.action }}
-          SAME_DIFF: ${{ steps.diff.outputs.same }}
+          GENERATED_PATHS: ${{ inputs.generated-paths }}
         run: |
-          state=$(node .agent-config/scripts/pr-automation.mjs approval "$REPO" "$PR" "$GITHUB_RUN_ID")
+          # shellcheck disable=SC2086 # GENERATED_PATHS is a space-separated list
+          state=$(node .agent-config/scripts/pr-automation.mjs approval "$REPO" "$PR" "$GITHUB_RUN_ID" $GENERATED_PATHS)
           if [ "$state" = fresh ] && [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
             echo "waived=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ "$ACTION" = synchronize ] && [ "$SAME_DIFF" != true ] && [ "$state" = stale ]; then
+          if [ "$state" = stale ]; then
             gh pr edit "$PR" --repo "$REPO" --remove-label human-approved
             gh pr comment "$PR" --repo "$REPO" --body "New commits changed this PR's diff: removed \`human-approved\`. Re-approve if the review still needs a human."
           fi
@@ -596,7 +596,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REVIEW_RESULT: ${{ needs.agent-review.result }}
           REVIEW_STATE: ${{ needs.agent-review.outputs.review }}
-          APPROVAL_CHECKED: ${{ needs.agent-review.outputs.approval_checked }}
+          GENERATED_PATHS: ${{ inputs.generated-paths }}
         run: |
           if [ "$REVIEW_RESULT" = "failure" ] || [ "$REVIEW_RESULT" = "cancelled" ]; then
             # Name the step that failed, so a red gate says why without opening the run.

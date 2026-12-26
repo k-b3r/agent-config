@@ -5,8 +5,9 @@
 //   pr-automation review-covered <owner/repo> <sha>
 //   pr-automation review-reusable <owner/repo> <sha> <pr-number>
 //   pr-automation workflow-gate <flag|unflag> <owner/repo> <pr-number> <workflow-path>
-//   pr-automation approval <owner/repo> <pr-number> <run-id>   prints absent|fresh|stale for `human-approved`
-//   pr-automation gate <owner/repo> <pr-number>   env REVIEW_RESULT, REVIEW_STATE, APPROVAL_CHECKED, RUN_ID; exits 1 when red
+//   pr-automation approval <owner/repo> <pr-number> <run-id> [generated-path...]
+//                            prints absent|fresh|carried|stale for `human-approved` (see approvalState)
+//   pr-automation gate <owner/repo> <pr-number>   env REVIEW_RESULT, REVIEW_STATE, RUN_ID, GENERATED_PATHS; exits 1 when red
 // Merges the open PR whose head is <sha> once it is opted in, green, current
 // with its base and labelled confidence-high (see mergeDecision); otherwise reports which condition holds it. Writes a markdown
 // table to stdout (the run log, readable with `gh run view --log`) and to
@@ -200,14 +201,23 @@ export function prDiffUnchanged({ repo, base, before, after, generatedPaths = []
 // (k-b3r/buy-and-sell-ai#36..#42, 2026-10-06).
 export const REVIEW_COVERED_STEP = 'Record a completed review'
 
-export function reviewCovered({ repo, sha, gh }) {
+// The step that takes `needs-agent-review` off: a review completed, or none is needed.
+export const REVIEW_CLEARED_STEP = 'Drop needs-agent-review'
+
+export const reviewCovered = ({ repo, sha, gh }) => stepSucceeded({ repo, sha, gh, steps: [REVIEW_COVERED_STEP] })
+
+// Evidence that this head needs nothing more from the review, for when no label says it lacks one:
+// a label can be removed by hand, or by an agent holding the owner's credentials.
+export const reviewSettled = ({ repo, sha, gh }) => stepSucceeded({ repo, sha, gh, steps: [REVIEW_COVERED_STEP, REVIEW_CLEARED_STEP] })
+
+function stepSucceeded({ repo, sha, steps, gh }) {
   try {
     const runs = JSON.parse(gh(['api', `repos/${repo}/actions/runs?head_sha=${sha}&event=pull_request&per_page=100`]))
     return runs.workflow_runs.some((run) =>
       JSON.parse(gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs`])).jobs.some(
         (job) =>
           job.name.endsWith('agent-review') &&
-          job.steps.some((step) => step.name === REVIEW_COVERED_STEP && step.conclusion === 'success'),
+          job.steps.some((step) => steps.includes(step.name) && step.conclusion === 'success'),
       ),
     )
   } catch {
@@ -290,10 +300,13 @@ function pathGate({ mode, repo, pr, gh, marker, hits, flagText, dropText }) {
   return 'none'
 }
 
-// Whether `human-approved` is about the commit of this run: added after the run was created (the push),
-// which a rerun keeps. Without this a rerun replays the push and drops the approval that caused it
-// (k-b3r/agent-config#147, seen on #142). Anything that cannot be read is stale.
-export function approvalState({ repo, pr, runId, gh }) {
+// What `human-approved` says about the PR's current head:
+//   fresh    given after that head was pushed: the human saw this commit
+//   carried  given to an earlier head whose PR diff is the same (a clean merge of the base, generated files)
+//   stale    anything else, or nothing can be established
+// A push's time is the creation of its first run of this workflow, which exists for draft pushes too
+// (their jobs are skipped) and which a rerun or a label event does not move (#147, #157).
+export function approvalState({ repo, pr, runId, generatedPaths = [], gh }) {
   const labels = JSON.parse(gh(['api', `repos/${repo}/issues/${pr}/labels`]))
   if (!labels.some((label) => label.name === 'human-approved')) return 'absent'
   try {
@@ -301,8 +314,17 @@ export function approvalState({ repo, pr, runId, gh }) {
       'api', '--paginate', `repos/${repo}/issues/${pr}/events`,
       '--jq', '.[] | select(.event == "labeled" and .label.name == "human-approved") | .created_at',
     ]).split('\n').filter(Boolean).sort().at(-1)
-    const pushed = gh(['api', `repos/${repo}/actions/runs/${runId}`, '--jq', '.created_at']).trim()
-    return added && pushed && added >= pushed ? 'fresh' : 'stale'
+    const { head, base } = JSON.parse(gh(['api', `repos/${repo}/pulls/${pr}`]))
+    const workflow = gh(['api', `repos/${repo}/actions/runs/${runId}`, '--jq', '.workflow_id']).trim()
+    const runs = JSON.parse(
+      gh(['api', `repos/${repo}/actions/workflows/${workflow}/runs?event=pull_request&branch=${encodeURIComponent(head.ref)}&per_page=100`]),
+    ).workflow_runs.toSorted((a, b) => a.created_at.localeCompare(b.created_at))
+    // The newest unbroken stretch of runs on the head, so a commit pushed a second time counts from then.
+    const pushed = runs[runs.findLastIndex((run) => run.head_sha !== head.sha) + 1]?.created_at
+    if (!added || !pushed) return 'stale'
+    if (added >= pushed) return 'fresh'
+    const seen = runs.findLast((run) => run.created_at <= added)?.head_sha
+    return seen && prDiffUnchanged({ repo, base: base.ref, before: seen, after: head.sha, generatedPaths, gh }) ? 'carried' : 'stale'
   } catch {
     return 'stale'
   }
@@ -315,18 +337,19 @@ const WHY_NOT_REVIEWED = {
   waived: 'was waived by an approval that is gone: re-run all jobs, or `/approve`',
 }
 
-// The gate. reviewResult is the agent-review job's result ('skipped' on a label event, where only the
-// labels can say); review is its `review` output (review-route outcome). approvalChecked: that job got past
-// the step that drops a stale approval, so a label still there covers this head.
-export function gateDecision({ labels, reviewResult, review = '', approvalChecked = false, approval = 'absent' }) {
+// The gate. reviewResult is the agent-review job's result ('skipped' on a label event); review is its
+// `review` output (review-route outcome); evidence: reviewSettled for the head, read on label events only.
+// A fresh approval waives everything but `agent-changes-requested`; a carried one only `needs-human`.
+export function gateDecision({ labels, reviewResult, review = '', approval = 'absent', evidence = false }) {
   const red = (message) => ({ pass: false, message })
   const pass = { pass: true, message: 'gate passed' }
   if (labels.includes('agent-changes-requested')) return red('agent requested changes, see the review comments')
-  if (approval === 'fresh' || (approval === 'stale' && (approvalChecked || reviewResult === 'skipped'))) return pass
-  if (labels.includes('needs-human')) return red('needs a human decision, see the review summary; `/approve` once reviewed')
+  if (approval === 'fresh') return pass
+  if (labels.includes('needs-human') && approval !== 'carried') return red('needs a human decision, see the review summary; `/approve` once reviewed')
   const flagged = labels.includes(NEEDS_REVIEW_LABEL)
   if (reviewResult === 'skipped') {
-    return flagged ? red(`\`${NEEDS_REVIEW_LABEL}\`: this PR needs an agent review that has not completed; wait for it, re-run it, or \`/approve\``) : pass
+    if (flagged) return red(`\`${NEEDS_REVIEW_LABEL}\`: this PR needs an agent review that has not completed; wait for it, re-run it, or \`/approve\``)
+    return evidence ? pass : red('no completed review of this commit is on record, label or not: push, re-run the agent-review job, or `/approve`')
   }
   if (reviewResult === 'success' && (review === 'done' || review === 'none') && !flagged) return pass
   const state = reviewResult === 'success' ? review : reviewResult === 'cancelled' ? 'cancelled' : 'failed'
@@ -340,7 +363,7 @@ const USAGE = [
   '       pr-automation review-reusable <owner/repo> <sha> <pr-number>',
   '       pr-automation workflow-gate <flag|unflag> <owner/repo> <pr-number> <workflow-path>',
   '       pr-automation protected-gate <flag|unflag> <owner/repo> <pr-number>',
-  '       pr-automation approval <owner/repo> <pr-number> <run-id>',
+  '       pr-automation approval <owner/repo> <pr-number> <run-id> [generated-path...]',
   '       pr-automation gate <owner/repo> <pr-number>',
 ].join('\n')
 
@@ -355,15 +378,18 @@ function main([command, repo, ...rest]) {
     console.log(protectedGate({ mode: repo, repo: rest[0], pr: rest[1], gh }))
     return 0
   }
-  if (command === 'approval' && repo && rest.length === 2) {
-    console.log(approvalState({ repo, pr: rest[0], runId: rest[1], gh }))
+  if (command === 'approval' && repo && rest.length >= 2) {
+    const [pr, runId, ...generatedPaths] = rest
+    console.log(approvalState({ repo, pr, runId, generatedPaths, gh }))
     return 0
   }
   if (command === 'gate' && repo && rest.length === 1) {
-    const { REVIEW_RESULT: reviewResult = '', REVIEW_STATE: review, APPROVAL_CHECKED, RUN_ID: runId } = process.env
+    const { REVIEW_RESULT: reviewResult = '', REVIEW_STATE: review, RUN_ID: runId, GENERATED_PATHS = '' } = process.env
     const labels = JSON.parse(gh(['api', `repos/${repo}/issues/${rest[0]}/labels`])).map((label) => label.name)
-    const approval = approvalState({ repo, pr: rest[0], runId, gh })
-    const result = gateDecision({ labels, reviewResult, review, approvalChecked: APPROVAL_CHECKED === 'true', approval })
+    const approval = approvalState({ repo, pr: rest[0], runId, generatedPaths: GENERATED_PATHS.split(' ').filter(Boolean), gh })
+    const sha = () => JSON.parse(gh(['api', `repos/${repo}/pulls/${rest[0]}`])).head.sha
+    const evidence = reviewResult === 'skipped' && reviewSettled({ repo, sha: sha(), gh })
+    const result = gateDecision({ labels, reviewResult, review, approval, evidence })
     console.log(result.pass ? result.message : `::error::${result.message}`)
     return result.pass ? 0 : 1
   }
