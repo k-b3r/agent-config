@@ -4,10 +4,6 @@
     "reason": "a repo-level artifact (ADR or CONTEXT.md), not something a PR diff shows going wrong"
   },
   {
-    "match": "docs/adr/",
-    "reason": "a repo-level artifact, not something a PR diff shows going wrong; same as the CONTEXT.md rule above"
-  },
-  {
     "match": "needs no ADRs",
     "reason": "an exemption from the ADR rule; no diff can violate it"
   },
