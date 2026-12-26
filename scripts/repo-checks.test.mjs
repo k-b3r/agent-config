@@ -27,6 +27,7 @@ import {
   newlyUntested,
   parseNumstat,
   reviewTier,
+  architectureOf,
   skippedTestLines,
   sourcePaths,
   testDbEnvLeaks,
@@ -692,13 +693,46 @@ test('reviewTier reviews a small code change when the core list matches no file 
   needsReview(files, /matches no file/, { baseFiles: ['src/web/card.tsx', 'src/web/list.tsx'], config: { claudeReviewPaths: ['src/web/list.tsx'] } })
 })
 
-test('reviewTier reviews new, renamed, copied, test, config, entry, contract, storage and CI code', () => {
+test('reviewTier asks no review for a new code file within the small-change limit', () => {
+  needsNoReview([changedFile('A', 'src/web/new.ts', { changed: 60 })])
+  needsReview([changedFile('A', 'src/web/new.ts', { changed: 40 }), changedFile('M', 'src/web/card.tsx', { changed: 21 })], /61 changed/)
+  needsReview([changedFile('A', 'src/web/store.ts')], /config, entry/)
+  needsReview([changedFile('A', 'src/modules/fees/run.ts')], /new directory/)
+  needsReview([changedFile('A', 'src/web/new.ts')], /matches no file/, { baseFiles: ['src/web/card.tsx'] })
+})
+
+test('reviewTier asks no review for a test that only proves more, however long', () => {
+  const path = 'src/server/routes/a.test.ts'
+  const lines = (...texts) => texts.map((text) => ({ path, text }))
+  needsNoReview([changedFile('A', path, { changed: 400 })])
+  needsNoReview([changedFile('M', path, { changed: 400 }), changedFile('M', 'src/web/card.tsx', { changed: 60 })])
+  // Moved or re-indented assertions come back equal; other removed lines are not assertions.
+  needsNoReview([changedFile('M', path)], { removedLines: lines("  expect(a).toBe(1)", 'const dir = tmp()'), addedLines: lines("    expect(a).toBe(1)") })
+  for (const gone of ["expect(a).toBe(1)", "it('saves', async () => {", "assert.equal(a, 1)", 'test.each(rows)(', "describe('x', () => {", '    .toEqual(rows)']) {
+    needsReview([changedFile('M', path)], /removes or changes/, { removedLines: lines(gone), addedLines: lines('expect(a).toBe(2)') })
+  }
+  needsReview([changedFile('M', path)], /removes or changes/, { removedLines: lines('expect(a).toBe(1)', 'expect(a).toBe(1)'), addedLines: lines('expect(a).toBe(1)') })
+  for (const text of ["it.skip('x', f)", "describe.only('x', f)", "xit('x', f)", "test.skipIf(ci)('x', f)"]) {
+    needsReview([changedFile('M', path)], /skips or isolates/, { addedLines: lines(text) })
+  }
+  needsReview([changedFile('A', 'src/web/a.contract.test.ts')], /contract test/)
+  assert.equal(tierOf([changedFile('D', path)]).tier, 'claude')
+})
+
+test('reviewTier takes CONTEXT.md for prose while its Architecture section stays as it was', () => {
+  needsNoReview([changedFile('M', 'CONTEXT.md')], { keptArchitecture: ['CONTEXT.md'] })
+  needsReview([changedFile('M', 'CONTEXT.md')], /steers agents/)
+  const doc = (arch, rest) => `# X\n\n## Architecture\n\n${arch}\n\n### Tiers\nlow\n\n## Terms\n${rest}\n`
+  assert.equal(architectureOf(doc('monolith', 'a')), architectureOf(doc('monolith', 'b')))
+  assert.notEqual(architectureOf(doc('monolith', 'a')), architectureOf(doc('services', 'a')))
+  assert.equal(architectureOf('## Terms\nx\n'), architectureOf(''))
+})
+
+test('reviewTier reviews renamed, copied, config, entry, contract, storage, CI and test support code', () => {
   const cases = [
-    [changedFile('A', 'src/web/new.ts'), /new, renamed/],
-    [changedFile('R', 'src/web/b.ts', { paths: ['src/web/a.ts', 'src/web/b.ts'] }), /new, renamed/],
-    [changedFile('C', 'src/web/b.ts', { paths: ['src/web/a.ts', 'src/web/b.ts'] }), /new, renamed/],
-    [changedFile('M', 'src/web/card.test.tsx'), /test change/],
-    [changedFile('M', 'tests/integration/a.ts'), /test change/],
+    [changedFile('R', 'src/web/b.ts', { paths: ['src/web/a.ts', 'src/web/b.ts'] }), /renamed or copied/],
+    [changedFile('C', 'src/web/b.ts', { paths: ['src/web/a.ts', 'src/web/b.ts'] }), /renamed or copied/],
+    [changedFile('M', 'tests/integration/a.ts'), /test support/],
   ]
   for (const path of ['eslint.config.js', '.dependency-cruiser.cjs', 'hooks/guard.mjs', 'scripts/deploy.mjs', 'src/modules/pricing/index.ts', 'server/routes/a.ts', 'src/app/api/x/route.ts', 'src/db/client.ts', 'src/modules/x/store/q.ts', 'src/schema.ts', 'src/web/actions.ts', 'src/types.d.ts']) {
     cases.push([changedFile('M', path), /config, entry, contract, storage or CI|new directory/])
@@ -727,7 +761,7 @@ test('reviewTier reviews an added line that reaches the network, a process, the 
 test('reviewTier gives a mixed PR the strictest answer among its files', () => {
   const doc = changedFile('M', 'docs/guide.md')
   assert.equal(tierOf([doc, changedFile('M', 'src/modules/pricing/domain/discount.ts')]).tier, 'claude')
-  needsReview([doc, changedFile('A', 'src/web/new.ts')], /src\/web\/new\.ts/)
+  needsReview([doc, changedFile('A', 'src/web/new.sh')], /src\/web\/new\.sh/)
   needsReview([], /no changed files/)
 })
 
@@ -776,7 +810,7 @@ test('reviewTier sends an added destructive SQL statement to Claude, but not one
   const onlySql = reviewTier({ files: elsewhere, addedLines: workerSql, config }).reasons
   assert.deepEqual(onlySql, ['irreversible write in src/workers/sync/run.ts'])
   const quoted = [{ path: 'src/workers/sync/run.test.ts', text: "  expect(sql).toBe('DELETE FROM prices')" }]
-  assert.equal(reviewTier({ files: [file('M', 'src/workers/sync/run.test.ts')], addedLines: quoted, config }).tier, 'deepseek')
+  assert.equal(reviewTier({ files: [file('M', 'src/workers/sync/run.test.ts')], addedLines: quoted, config }).tier, 'none')
 })
 
 test('reviewTier lets the PR body and the review-opus label escalate, never downgrade', () => {

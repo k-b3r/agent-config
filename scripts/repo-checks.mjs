@@ -73,6 +73,10 @@ const STEERING_DOC = /(^|\/)(CODING_STANDARDS|AGENTS|CLAUDE|REVIEW|CONTEXT|TOOLS
 const PROSE_FILE = /\.md$|\.(png|jpe?g|gif|webp|avif|ico)$|^docs\/.*\.(txt|svg)$/i
 const STYLE_FILE = /\.s?css$/i
 const CODE_FILE = /\.[cm]?[jt]sx?$/i
+const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/i
+// Lines that state what a test proves. One that goes away, or changes, weakens the proof.
+const ASSERTION_LINE = /\b(it|test|describe|expect|assert)\b\s*[.(<`]|\.to[A-Z]\w*\(/
+const SKIPS_TEST = /\.(skip|only|skipIf|runIf|fails)\b|\bx(it|describe|test)\b/
 const ANY_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests?|__tests__|__mocks__|e2e|fixtures)\//i
 // Code a few changed lines can break badly, whatever the repo's core list says: config, entries and
 // contracts, storage, auth, CI and hooks, server mutations.
@@ -305,8 +309,25 @@ function namesAdr(body) {
 
 const directoriesOf = (paths) => new Set(paths.flatMap((path) => path.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))))
 
+// An added or modified test is low-risk while it only proves more: every assertion line it removes
+// comes back as it was (moved or re-indented), and it skips nothing.
+function testChange(path, added, removed) {
+  if (isContractTest(path)) return { why: 'contract test' }
+  const kept = added.map(({ text }) => text.trim())
+  for (const { text } of removed.filter((line) => ASSERTION_LINE.test(line.text))) {
+    const at = kept.indexOf(text.trim())
+    if (at === -1) return { why: 'removes or changes a test or assertion line' }
+    kept.splice(at, 1)
+  }
+  if (added.some(({ text }) => SKIPS_TEST.test(text))) return { why: 'skips or isolates a test' }
+  return { kind: 'test' }
+}
+
+// The `## Architecture` section of a CONTEXT.md records the shape of the repo.
+export const architectureOf = (text) => [...sectionsOf(text)].filter(([name]) => name.startsWith('Architecture')).join('\n')
+
 // Why one changed file needs a review, or the low-risk class it is in: { why } or { kind }.
-function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed, newDirs, reviewPaths, coreListed, ciText }) {
+function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed, newDirs, reviewPaths, coreListed, ciText, keptArchitecture }) {
   const path = paths.at(-1)
   if (paths.some((p) => matchesAny(p, reviewPaths))) return { why: 'in agentConfig.reviewPaths' }
   // Symlinks, submodules and mode changes are not what their name says.
@@ -314,7 +335,8 @@ function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed,
   if (oldMode && oldMode !== '000000' && oldMode !== newMode) return { why: 'file mode or type changed' }
   if (newDirs.has(path)) return { why: 'new directory under a modules folder' }
   const lines = added.filter((line) => line.path === path)
-  const isProse = paths.every((p) => PROSE_FILE.test(p) && !STEERING_DOC.test(p))
+  const isContext = status !== 'R' && basename(path) === 'CONTEXT.md' && keptArchitecture.includes(path)
+  const isProse = isContext || paths.every((p) => PROSE_FILE.test(p) && !STEERING_DOC.test(p))
   if (isProse) {
     if (status === 'A' && /(^|\/)modules\/.*README\.md$/i.test(path)) return { why: 'new module README' }
     return { kind: 'prose' }
@@ -323,8 +345,9 @@ function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed,
   if (lines.some(({ text }) => REACHES_OUT.test(text))) return { why: 'adds a network, process, eval, env or secret access' }
   if (paths.every((p) => STYLE_FILE.test(p))) return { kind: 'styling' }
   if (!paths.every((p) => CODE_FILE.test(p))) return { why: 'not a low-risk file type' }
-  if (status !== 'M') return { why: 'new, renamed or copied code file' }
-  if (ANY_TEST.test(path)) return { why: 'test change' }
+  if (status !== 'M' && status !== 'A') return { why: 'renamed or copied code file' }
+  if (TEST_FILE.test(path)) return testChange(path, lines, removed.filter((line) => line.path === path))
+  if (ANY_TEST.test(path)) return { why: 'test support change' }
   if (SENSITIVE_CODE.some((pattern) => pattern.test(path))) return { why: 'config, entry, contract, storage or CI code' }
   if (ciText.includes(path)) return { why: 'run by CI or a package.json script' }
   if (!coreListed) return { why: 'code, and claudeReviewPaths matches no file at the base' }
@@ -337,8 +360,9 @@ function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed,
 // enough for the dear one, and a PR body or label can escalate but never downgrade (the author's text).
 // files: parseRawDiff output plus `changed` lines; addedLines/removedLines: addedLines(patch)/removedLines(patch).
 // config: the PR's agentConfig; baseConfig: the base ref's. Both count for escalation, so a PR cannot
-// loosen its own review. baseFiles: tracked paths at the base; ciText: base workflows and scripts.
-export function reviewTier({ files, addedLines: added = [], removedLines: removed = [], labels = [], body = '', config = {}, baseConfig, baseFiles = [], ciText = '' }) {
+// loosen its own review. baseFiles: tracked paths at the base; ciText: base workflows and scripts;
+// keptArchitecture: the CONTEXT.md files whose Architecture section the PR leaves as it was.
+export function reviewTier({ files, addedLines: added = [], removedLines: removed = [], labels = [], body = '', config = {}, baseConfig, baseFiles = [], ciText = '', keptArchitecture = [] }) {
   const configs = baseConfig ? [config, baseConfig] : [config]
   const both = (key, fallback) => [...new Set(configs.flatMap((c) => c[key] ?? fallback))]
   const claudePaths = both('claudeReviewPaths', DEFAULT_CLAUDE_REVIEW_PATHS)
@@ -370,6 +394,7 @@ export function reviewTier({ files, addedLines: added = [], removedLines: remove
     added,
     removed,
     ciText,
+    keptArchitecture,
     reviewPaths: both('reviewPaths', []),
     coreListed: baseFiles.some((path) => matchesAny(path, coreList)),
     newDirs: new Set(files.map(({ paths }) => paths.at(-1)).filter((path) => /(^|\/)modules\//.test(path) && !baseDirs.has(dirname(path)))),
@@ -385,7 +410,7 @@ export function reviewTier({ files, addedLines: added = [], removedLines: remove
   if (smallLines > MAX_SMALL_CHANGE_LINES) why.push(`${smallLines} changed code lines, more than ${MAX_SMALL_CHANGE_LINES}`)
   if (why.length) return { tier: DEEPSEEK_TIER, reasons: why }
   const count = (kind) => judged.filter((file) => file.kind === kind).length
-  return { tier: NONE_TIER, reasons: [`low-risk only: ${count('prose')} prose, ${count('styling')} styling, ${small.length} small code file(s) with ${smallLines} changed lines`] }
+  return { tier: NONE_TIER, reasons: [`low-risk only: ${count('prose')} prose, ${count('styling')} styling, ${count('test')} test, ${small.length} small code file(s) with ${smallLines} changed lines`] }
 }
 
 // files: { path, text } of tracked workflow files. `write-all` hands every token
@@ -518,7 +543,12 @@ export function reviewTierFor({ base, head = 'HEAD', labels, body, config }) {
     .filter((path) => path === 'package.json' || /^\.github\/workflows\//.test(path))
     .map((path) => showAt(base, path))
     .join('\n')
-  return reviewTier({ files, addedLines: addedLines(patch), removedLines: removedLines(patch), labels, body, config, baseConfig: configAt(base), baseFiles, ciText })
+  // A CONTEXT.md added here has no base text: an Architecture section in it counts as touched.
+  const keptArchitecture = files
+    .filter(({ status, paths }) => (status === 'M' || status === 'A') && basename(paths[0]) === 'CONTEXT.md')
+    .filter(({ status, paths: [path] }) => architectureOf(status === 'A' ? '' : showAt(git('merge-base', base, head).trim(), path)) === architectureOf(showAt(head, path)))
+    .map(({ paths }) => paths[0])
+  return reviewTier({ files, addedLines: addedLines(patch), removedLines: removedLines(patch), labels, body, config, baseConfig: configAt(base), baseFiles, ciText, keptArchitecture })
 }
 
 // A contract test pins the interface as the plan stated it. The implementer adds tests of
