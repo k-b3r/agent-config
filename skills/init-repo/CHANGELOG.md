@@ -4,6 +4,11 @@ One entry per change to `templates/typescript/`, newest first, listing what chan
 A repo wired by an earlier `/init-repo` never sees a later template change: the skill copies only files the repo lacks and merges the missing pieces into existing ones (step 4). Read this file when retrofitting a repo that is already wired.
 Shared configs come in through the lockfile, so run `pnpm update @k-b3r/agent-config` to pick them up.
 The PR that changes a template adds its entry here.
+
+## 2026-12-27 minimal CI on private repos (agent-config #166)
+
+- Private free-plan repos: in `ci.yml` set `jobs: static unit` and `paths-ignore` for docs; delete the `pr-review`, `auto-merge`, `pr-upkeep`, `integration` and `e2e` workflows; set `package.json` `agentConfig.ciReview: false`.
+
 ## 2026-12-27 PR title format (agent-config #166)
 
 - `.github/pull_request_template.md`: update the title comment to `<area>: <what it does> (<TICKET>)`.
