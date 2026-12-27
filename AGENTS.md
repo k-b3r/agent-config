@@ -35,7 +35,7 @@ Pi does not expand `@` imports; its `standards-loader` extension adds the standa
 - Claude Code is a helper pane, never the main session: LabX Linear (below).
 
 ## LabX Linear
-- When the cwd is a `labx*` / `lx-*` repo (under `~/Develop/odi/`) and you need a Linear ticket (`CRM-*`, `LX360-*`), read the `labx-linear` skill first. pi's Linear MCP cannot see the LabX workspace; fetch through Claude Code in a Herdr pane.
+- In a `labx*` / `lx-*` repo (under `~/Develop/odi/`) every Linear read or write (`CRM-*`, `LX360-*`, `LAB5-*`, any other key) goes through Claude Code in a Herdr pane: read the `labx-linear` skill first. Never use pi's Linear tools there: they see only the Buy and Sell workspace, so reads return "not found" and writes land on the wrong board.
 
 ## Git identity for personal projects
 - Personal projects use ONLY GitHub account `k-b3r`, git author name `k-b3r`, email `dev.kimbermudez@gmail.com`. Never `kimbermudez` as a name, and no other account or email. Applies to steward instances (`GIT_USER_NAME`), clones, commits and PRs.
