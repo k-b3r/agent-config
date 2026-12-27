@@ -77,6 +77,15 @@ const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/i
 // Lines that state what a test proves. One that goes away, or changes, weakens the proof.
 const ASSERTION_LINE = /\b(it|test|describe|expect|assert)\b\s*[.(<`]|\.to[A-Z]\w*\(/
 const SKIPS_TEST = /\.(skip|only|skipIf|runIf|fails)\b|\bx(it|describe|test)\b/
+// An added test line that can stop assertions from running: a value-less return (bare, guarded,
+// with a comment, or in a block), a process exit, or a block comment left open (JSDoc included).
+// A `return expr` in a helper stays low-risk.
+const STOPS_TEST = [/(?<![\w.$])return\b(?:\s*(?:undefined|void\s+0))?\s*(?:;|\}|$|\/\/|\/\*)/, /\bprocess\.exit\s*\(/]
+const withoutQuoted = (text) => text.replace(/'[^']*'|"[^"]*"|`[^`]*`/g, '')
+const opensBlockComment = (text) => {
+  const code = withoutQuoted(text)
+  return (code.match(/\/\*/g)?.length ?? 0) > (code.match(/\*\//g)?.length ?? 0)
+}
 const ANY_TEST = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests?|__tests__|__mocks__|e2e|fixtures)\//i
 // Code a few changed lines can break badly, whatever the repo's core list says: config, entries and
 // contracts, storage, auth, CI and hooks, server mutations.
@@ -345,6 +354,9 @@ function testChange(path, added, removed) {
     kept.splice(at, 1)
   }
   if (added.some(({ text }) => SKIPS_TEST.test(text))) return { why: 'skips or isolates a test' }
+  if (newLines(added, removed).some(({ text }) => STOPS_TEST.some((pattern) => pattern.test(text.trim())) || opensBlockComment(text))) {
+    return { why: 'may stop a test from running its assertions' }
+  }
   return { kind: 'test' }
 }
 

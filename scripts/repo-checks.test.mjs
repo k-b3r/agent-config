@@ -753,7 +753,35 @@ test('reviewTier asks no review for a test that only proves more, however long',
   assert.equal(tierOf([changedFile('D', path)]).tier, 'claude')
 })
 
-
+test('reviewTier reviews an added test line that may stop its assertions running', () => {
+  const path = 'src/server/routes/a.test.ts'
+  const lines = (...texts) => texts.map((text) => ({ path, text }))
+  for (const text of [
+    'return',
+    '  return;',
+    'if (!db) return',
+    '  if (x) return;',
+    'else return',
+    '  { return }',
+    'return // why',
+    'return /* why */',
+    'return undefined',
+    '  if (!db) return undefined;',
+    'return void 0',
+    'process.exit(0)',
+    '  process.exit(1)',
+    '/* disabled below',
+    '/**',
+    '  /* start',
+  ]) {
+    needsReview([changedFile('M', path)], /may stop a test from running its assertions/, { addedLines: lines(text) })
+  }
+  for (const text of ['  return makeRow(x)', 'returnValue = 1', 'const v = obj.return', 'const v = obj?.return']) {
+    needsNoReview([changedFile('M', path)], { addedLines: lines(text) })
+  }
+  needsNoReview([changedFile('M', path)], { removedLines: lines('  return;'), addedLines: lines('return;') })
+  needsNoReview([changedFile('M', path)], { addedLines: lines('/* note */ expect(a).toBe(1)', 'const glob = \'src/**\'', 'const s = "/* not a comment"', '// return early when ...') })
+})
 
 test('reviewTier takes CONTEXT.md for prose while its Architecture section stays as it was', () => {
   needsNoReview([changedFile('M', 'CONTEXT.md')], { keptArchitecture: ['CONTEXT.md'] })
