@@ -26,7 +26,8 @@ Statuses: `scoped`, `running`, `reported`, `report verified`, `awaiting human`, 
 - Look for leftovers: `git worktree list`, open PRs and pushed branches for these tickets. A ticket with a branch or PR already is a resume, not a new launch.
 - Read every ticket. Give each a **file scope** (paths it owns); scopes must not overlap. Two tickets that need the same file: run them one after another, or name the owner and write the contract for the other (import direction, function signature) as a cross-PR note.
 - Unclear scope or acceptance: ask the user now. Don't let an agent guess.
-- Show the user the plan (ticket, scope, parallel or sequential) and launch on their go.
+- Flag each ticket's risks (auth, money, user data, migration or data deletion, infra/CI/secrets; CODING_STANDARDS.md Workflow).
+- Show the user the plan (ticket, scope, risks, parallel or sequential) and launch on their go. That go approves the listed risks only.
 
 ## 2. Launch
 
@@ -36,6 +37,7 @@ One background agent per ticket, `isolation: "worktree"`. The prompt carries onl
 Load /ship-ticket. Ticket: BUY-41 <title>
 Body: <ticket body, or where to read it>
 File scope: src/modules/pricing/, tests/integration/pricing.test.ts
+Approved risks: migration (add retry_count column)   # or "none"
 Cross-PR: BUY-42 owns src/platform/settings.ts; read SETTING_DEFAULTS from it, don't edit it.
 ```
 
@@ -57,6 +59,7 @@ An agent's "done" is a claim. Check before marking `report verified`:
 - PR exists, is ready (not draft), title and `Closes <TICKET>` are right.
 - `gh pr diff <pr> --name-only` stays inside the file scope; anything outside is a finding or a scope miss.
 - `gh pr checks <pr>`: green, or the report says what's red and why.
+- Every risk box ticked in the PR body, and any risk the diff shows, is in that ticket's approved list. One that isn't goes to the user; no `automerge` until they answer.
 - The decisions it lists match the ticket. A decision the ticket didn't cover goes to the user.
 
 Read the state paths yourself. For anything with a queue, retry, restart, cancel or cleanup path, open the code and answer: *what happens if this runs a second time, or while the first run is still active?* Check each of: the retry's id differs from the failed attempt's (a queue that ignores an add with an existing id drops it, even from inside the handler of the job it retries); a failure handler reads the job's state before it moves it (it must not take the retry edge out of `cancelled`); a failed attempt removes what it left (branch, temp file, lock); an append-only log that a crash cut mid-line starts the next entry on a new line; a test that resets a database refuses one not named `test`. A worker's "all green" covers none of these, since each test runs the path once. Re-run the tests for those paths yourself; the pre-push hook still runs the canonical check.
