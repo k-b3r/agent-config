@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Throwaway line to trigger one review.
 // Where a repo's GitHub Actions minutes go. Run from the repo, or pass --repo:
 //   ci-report [--since <days>d] [--repo owner/name]
 // Reads runs and every job attempt via `gh api` (costs no Actions minutes) and
