@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Which model reviews a PR, and whether a failed Claude review reruns on DeepSeek:
+// Which model reviews a PR, whether a failed Claude review reruns on DeepSeek, and whether a review completed:
 //   review-route pick                     env REVIEW_TIER (repo-checks review-tier), HAS_DEEPSEEK_KEY and HAS_CLAUDE_TOKEN ("true" or empty)
 //   review-route fallback <execution-file>  decides from the failed Claude transcript; "" when none
-// Both print `key=value` lines for $GITHUB_OUTPUT. Policy (owner, 2026-11-17): DeepSeek reviews everything
+//   review-route outcome                  env REVIEW_TIER, UNCHANGED, WAIVED and {CLAUDE,DEEPSEEK}_{OUTCOME,FILE}: did a review complete
+// All print `key=value` lines for $GITHUB_OUTPUT. Policy (owner, 2026-11-17): DeepSeek reviews everything
 // the tier does not send to Claude; a Claude review that dies on the session limit or at start-up reruns
 // on DeepSeek, silently. A missing DeepSeek key never breaks a PR: it falls back to the old Claude-only run.
 import { readFileSync, realpathSync } from 'node:fs'
@@ -12,9 +13,10 @@ import { describeRateLimit } from './review-rate-limit.mjs'
 const NO_CLAUDE = 'CLAUDE_CODE_OAUTH_TOKEN is not set in the caller: this PR is reviewed by DeepSeek, whatever its tier'
 const NO_KEY = 'OPENCODE_API_KEY is not set in the caller: this PR is reviewed by Claude'
 
-// `tier` is repo-checks' answer ('claude' | 'deepseek'); anything else is treated as claude (the stricter reviewer).
+// `tier` is repo-checks' answer ('claude' | 'deepseek' | 'none'); anything else is treated as claude (the stricter reviewer).
 // A caller without a Claude token (a solo repo that only has the DeepSeek key) reviews everything on DeepSeek.
 export function pickReviewer({ tier, hasDeepseekKey, hasClaudeToken = true }) {
+  if (tier === 'none') return { primary: 'none', canFallback: false, note: '' }
   if (!hasClaudeToken && hasDeepseekKey) return { primary: 'deepseek', canFallback: false, note: NO_CLAUDE }
   if (tier === 'deepseek') {
     return hasDeepseekKey
@@ -63,6 +65,24 @@ export function fallbackDecision(transcript) {
   return { run: false, reason: 'Claude failed for another reason' }
 }
 
+// Whether this head was reviewed, from evidence only: claude-code-action exits success without reviewing
+// when the workflow file differs from the default branch ("Skipping action due to workflow validation"),
+// and leaves no execution file. Seen on k-b3r/steward run 51943451338. Only `done` and `none` let the gate
+// pass on its own. runs: [{ outcome, file, transcript }], one per reviewer step.
+export function reviewOutcome({ tier, unchanged = false, waived = false, runs = [] }) {
+  if (unchanged) return { state: 'done', reason: 'the diff is unchanged since a completed review' }
+  if (tier === 'none') return { state: 'none', reason: 'every change is low-risk: no review needed' }
+  if (waived) return { state: 'waived', reason: 'human-approved waives the review of this commit' }
+  const finished = ({ outcome, transcript }) =>
+    outcome === 'success' && Array.isArray(transcript) && transcript.filter((node) => node?.type === 'result').at(-1)?.is_error === false
+  if (runs.some(finished)) return { state: 'done', reason: 'a reviewer finished' }
+  if (runs.some((run) => run.outcome === 'cancelled')) return { state: 'cancelled', reason: 'the review was cancelled' }
+  if (runs.some((run) => run.outcome === 'success' && !run.file)) {
+    return { state: 'skipped', reason: 'the review action skipped itself: the workflow file differs from the default branch' }
+  }
+  return { state: 'failed', reason: 'no reviewer finished without an error' }
+}
+
 function readTranscript(file) {
   if (!file) return null
   try {
@@ -80,8 +100,17 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
   } else if (command === 'fallback') {
     const decision = fallbackDecision(readTranscript(file))
     console.log(`run=${decision.run}\nreason=${decision.reason}`)
+  } else if (command === 'outcome') {
+    const env = process.env
+    const runs = ['CLAUDE', 'DEEPSEEK'].map((name) => ({
+      outcome: env[`${name}_OUTCOME`] ?? '',
+      file: env[`${name}_FILE`] ?? '',
+      transcript: readTranscript(env[`${name}_FILE`]),
+    }))
+    const result = reviewOutcome({ tier: env.REVIEW_TIER ?? '', unchanged: env.UNCHANGED === 'true', waived: env.WAIVED === 'true', runs })
+    console.log(`state=${result.state}\nreason=${result.reason}`)
   } else {
-    console.error('usage: review-route pick | review-route fallback <execution-file>')
+    console.error('usage: review-route pick | review-route fallback <execution-file> | review-route outcome')
     process.exit(2)
   }
 }

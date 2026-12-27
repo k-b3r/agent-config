@@ -23,6 +23,19 @@
       "default": "./configs/test-db.mjs"
     }
   },
+  "agentConfig": {
+    "claudeReviewPaths": [
+      "hooks/**",
+      "configs/**",
+      "scripts/repo-checks.mjs",
+      "scripts/pr-automation.mjs",
+      "scripts/pr-confidence.mjs",
+      "scripts/review-route.mjs",
+      "scripts/review-rate-limit.mjs",
+      "pi/extensions/**",
+      "install.sh"
+    ]
+  },
   "scripts": {
     "lint": "eslint .",
     "test": "node --test \"**/*.test.mjs\"",

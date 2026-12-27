@@ -52,7 +52,7 @@ Each config's options are documented in its file. What the boundary rules, the o
 
 ## Review and CI
 
-- [docs/review.md](docs/review.md): which reviewer a PR gets (`repo-checks review-tier`), the `review-seeds` regression suite for the review prompt, and why this repo's own PRs get no agent review.
+- [docs/review.md](docs/review.md): which PRs get a review and from whom (`repo-checks review-tier`), the `review-seeds` regression suite for the review prompt, and how this repo reviews its own PRs.
 - [docs/ci.md](docs/ci.md): the reusable workflows (`ci-typescript`, `pr-review`, `auto-merge`, `pr-upkeep`), the confidence label, the report scripts, and action pinning.
 
 ## Editing

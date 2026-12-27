@@ -24,6 +24,7 @@ Every `tool` rule in CODING_STANDARDS.md counts as `review` until a repo wires i
    ```bash
    gh label create agent-changes-requested --color D93F0B --description "Agent review found blocking issues" --force
    gh label create needs-human --color FBCA04 --description "Agent wants a human decision before merge" --force
+   gh label create needs-agent-review --color D93F0B --description "Needs an agent review that has not completed" --force
    gh label create human-approved --color 0E8A16 --description "Human reviewed a needs-human PR and signs off" --force
    gh label create automerge --color 1D76DB --description "Merge automatically once green and current" --force
    gh label create merge-conflict --color B60205 --description "Main couldn't be merged in automatically" --force
