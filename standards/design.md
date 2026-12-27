@@ -223,7 +223,7 @@ while (true) {
   await runInvoiceSync({ db, logger, payments, delay })
   await delay(LOOP_DELAY_MS)
 }
-// domains/invoicing.ts holds every decision runInvoiceSync makes
+// modules/invoicing/domain/ holds every decision runInvoiceSync makes
 ```
 
 ## Module layout: flat first
