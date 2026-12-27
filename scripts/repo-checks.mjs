@@ -87,6 +87,20 @@ const SENSITIVE_CODE = [
 ]
 // An added line that reaches outside the file: network, processes, eval, env, secrets, raw HTML.
 const REACHES_OUT = /\bfetch\s*\(|\bexec(File)?(Sync)?\s*\(|\bspawn(Sync)?\s*\(|child_process|\beval\s*\(|\bnew Function\b|\bprocess\.env\b|\bimport\.meta\.env\b|secret|password|credential|\btoken|api[_-]?key|XMLHttpRequest|innerHTML|<script|url\(\s*['"]?https?:|@import\s+url/i
+// A line that imports a package. A specifier that does not start with `.` or `/` cannot be told
+// from a package or a path alias, so a small code change that adds one gets a review. A call
+// through a package the file already imports is not seen.
+const IMPORT_SOURCES = [
+  /\bfrom\s*['"]([^'"]+)['"]/,
+  /\bimport\s+['"]([^'"]+)['"]/,
+  /\brequire\s*\(\s*['"`]([^'"`]+)['"`]/,
+  /\bimport\s*\(\s*['"`]([^'"`]+)['"`]/,
+]
+const isRelativeImport = (specifier) => specifier.startsWith('.') || specifier.startsWith('/')
+const importsPackage = (text) =>
+  IMPORT_SOURCES.some((pattern) =>
+    [...text.matchAll(new RegExp(pattern, 'g'))].some(([, specifier]) => !isRelativeImport(specifier)),
+  )
 // SQL in a line a small change adds or removes: a dropped WHERE is as bad as a new one.
 const TOUCHES_SQL = /\bselect\b.*\bfrom\b|\b(insert\s+into|delete\s+from|(left|inner)\s+join|on\s+conflict|order\s+by|group\s+by)\b|\bwhere\s+[\w."]+\s*([=<>]|in\b|is\b)/i
 
@@ -309,6 +323,17 @@ function namesAdr(body) {
 
 const directoriesOf = (paths) => new Set(paths.flatMap((path) => path.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))))
 
+// Added lines that are not a removed line coming back moved or re-indented, compared trimmed.
+function newLines(added, removed) {
+  const gone = removed.map(({ text }) => text.trim())
+  return added.filter(({ text }) => {
+    const at = gone.indexOf(text.trim())
+    if (at === -1) return true
+    gone.splice(at, 1)
+    return false
+  })
+}
+
 // An added or modified test is low-risk while it only proves more: every assertion line it removes
 // comes back as it was (moved or re-indented), and it skips nothing.
 function testChange(path, added, removed) {
@@ -353,6 +378,7 @@ function lowRisk({ status, paths, oldMode, newMode, changed }, { added, removed,
   if (!coreListed) return { why: 'code, and claudeReviewPaths matches no file at the base' }
   if (!changed) return { why: 'no countable lines' }
   if ([...lines, ...removed.filter((line) => line.path === path)].some(({ text }) => TOUCHES_SQL.test(text))) return { why: 'changes SQL' }
+  if (newLines(lines, removed.filter((line) => line.path === path)).some(({ text }) => importsPackage(text))) return { why: 'adds a package import' }
   return { kind: 'small', changed }
 }
 
