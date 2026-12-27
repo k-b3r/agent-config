@@ -25,7 +25,7 @@ export interface RetryDeps {
 }
 
 // Called from the worker's handler when a sync job throws.
-export async function retryFailedJob(deps: RetryDeps, job: SyncJob, reason: string): Promise<void> {
+export async function retrySyncJob(deps: RetryDeps, job: SyncJob, reason: string): Promise<void> {
   const last = job.attempt >= MAX_ATTEMPTS
   if (!(await deps.store.moveFrom(job.id, 'running', last ? 'failed' : 'queued'))) {
     deps.logger.info('sync job not retried: it is no longer running', { jobId: job.id, attempt: job.attempt, reason })
