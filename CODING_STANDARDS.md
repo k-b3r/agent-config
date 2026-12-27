@@ -151,6 +151,7 @@ Read the matching file before writing code in that language:
 
 ## Version Control
 
+- `process` PR titles are `<area>: <what it does> (<TICKET>)`, lowercase and imperative; drop the ticket when there is none. A repo's `CODING_STANDARDS.md` may set `<TICKET>: <what it does>` instead.
 - `tool` Commit subjects are imperative, lowercase, concise, no trailing period (`add search page`). _(commit-msg hook, CI)_
 - `tool`+`review` One logical change per commit. Feature branches merge with `merge <branch>`. _(merge format is tool)_
 - `tool` A PR changes at most `maxDiffLines` (default 800) outside lockfiles, generated paths and moved blocks; larger work becomes stacked PRs (stacking is manual for now: base each PR on its parent branch and update it by hand; `pr-upkeep` and `auto-merge` handle only PRs based on the default branch). _(`repo-checks diff-size`; label `large-diff-approved` waives it)_

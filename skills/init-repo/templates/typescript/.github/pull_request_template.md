@@ -1,4 +1,4 @@
-<!-- Title: "<area>: <what it adds>", lowercase, imperative, no period. Examples: "jobs: add retry policy", "ci: skip draft PRs". -->
+<!-- Title: "<area>: <what it does> (<TICKET>)", lowercase, imperative, no period; drop the ticket when there is none, unless the repo sets another format. Examples: "jobs: add retry policy (TST-12)", "ci: skip draft PRs". -->
 
 ## Intent
 
