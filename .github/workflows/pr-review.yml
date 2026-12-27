@@ -377,7 +377,8 @@ jobs:
         # run 52072891657; before it, run 51938261004 never started the fallback).
         continue-on-error: true
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_code_oauth_token: sk-ant-oat01-deliberately-invalid
+          github_token: ${{ github.token }}
           # A pr-upkeep push that does need a review (merge conflicts resolved,
           # or the previous commit's review never completed) runs as the CI
           # App; without this the action fails and the gate stays red until a
@@ -425,6 +426,7 @@ jobs:
           ANTHROPIC_DEFAULT_OPUS_MODEL: ${{ inputs.deepseek-model }}
         with:
           anthropic_api_key: ${{ secrets.OPENCODE_API_KEY }}
+          github_token: ${{ github.token }}
           # Same reason as the Claude step.
           allowed_bots: ${{ inputs.allowed-bots }}
           prompt: ${{ env.REVIEW_PROMPT }}
