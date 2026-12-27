@@ -724,6 +724,40 @@ test('reviewTier asks no review for a new code file within the small-change limi
   needsReview([changedFile('A', 'src/web/new.ts')], /matches no file/, { baseFiles: ['src/web/card.tsx'] })
 })
 
+test('reviewTier reviews a small code change that adds a package import', () => {
+  const path = 'src/web/card.tsx'
+  const lines = (...texts) => texts.map((text) => ({ path, text }))
+  const added = (text) => ({ addedLines: lines(text) })
+  for (const text of [
+    "import x from 'pkg'",
+    'import "pkg"',
+    "import 'pkg'",
+    "import type { T } from 'pkg'",
+    "export { x } from 'pkg'",
+    "} from 'pkg'",
+    "const x = require('pkg')",
+    "const x = await import('pkg')",
+    "const x = require(`pkg`)",
+    "const x = await import(`pkg`)",
+    "const x = await import(`@/lib/x`)",
+    'const x = require(`lodash/${name}`)',
+    'const x = await import(`@scope/plugin-${name}`)',
+    "const [a, b] = await Promise.all([import('./local'), import('pkg')])",
+    "const [a, b] = require('./a'), require('pkg')",
+    "import fs from 'node:fs'",
+    "import { a } from '@/lib/x'",
+  ]) {
+    needsReview([changedFile('M', path)], /adds a package import/, added(text))
+  }
+  for (const text of ["import x from './x'", 'import "../shared"', 'import "/abs/mod"', 'const x = require(`./x`)', 'const x = await import(`../shared`)']) {
+    needsNoReview([changedFile('M', path)], added(text))
+  }
+  needsNoReview([changedFile('M', path)], { removedLines: lines("  import x from 'pkg'"), addedLines: lines("    import x from 'pkg'") })
+  const testPath = 'src/web/new.test.ts'
+  const testLines = ["import { describe, it, expect } from 'vitest'", "import { make } from './make'"].map((text) => ({ path: testPath, text }))
+  needsNoReview([changedFile('A', testPath, { changed: 20 })], { addedLines: testLines })
+})
+
 test('reviewTier asks no review for a test that only proves more, however long', () => {
   const path = 'src/server/routes/a.test.ts'
   const lines = (...texts) => texts.map((text) => ({ path, text }))
@@ -740,6 +774,36 @@ test('reviewTier asks no review for a test that only proves more, however long',
   }
   needsReview([changedFile('A', 'src/web/a.contract.test.ts')], /contract test/)
   assert.equal(tierOf([changedFile('D', path)]).tier, 'claude')
+})
+
+test('reviewTier reviews an added test line that may stop its assertions running', () => {
+  const path = 'src/server/routes/a.test.ts'
+  const lines = (...texts) => texts.map((text) => ({ path, text }))
+  for (const text of [
+    'return',
+    '  return;',
+    'if (!db) return',
+    '  if (x) return;',
+    'else return',
+    '  { return }',
+    'return // why',
+    'return /* why */',
+    'return undefined',
+    '  if (!db) return undefined;',
+    'return void 0',
+    'process.exit(0)',
+    '  process.exit(1)',
+    '/* disabled below',
+    '/**',
+    '  /* start',
+  ]) {
+    needsReview([changedFile('M', path)], /may stop a test from running its assertions/, { addedLines: lines(text) })
+  }
+  for (const text of ['  return makeRow(x)', 'returnValue = 1', 'const v = obj.return', 'const v = obj?.return']) {
+    needsNoReview([changedFile('M', path)], { addedLines: lines(text) })
+  }
+  needsNoReview([changedFile('M', path)], { removedLines: lines('  return;'), addedLines: lines('return;') })
+  needsNoReview([changedFile('M', path)], { addedLines: lines('/* note */ expect(a).toBe(1)', 'const glob = \'src/**\'', 'const s = "/* not a comment"', '// return early when ...') })
 })
 
 test('reviewTier takes CONTEXT.md for prose while its Architecture section stays as it was', () => {
