@@ -9,7 +9,7 @@ describe('parseFeedLine', () => {
   it('parseFeedLine rejects a line that is not valid JSON', () => {
     expect(() => parseFeedLine('{oops')).toThrow(SyntaxError)
   })
-  it.each([line('cheap'), '7'])('parseFeedLine rejects %s as not a listing', (bad) => {
+  it.each([line('cheap'), 'null', '7'])('parseFeedLine rejects %s as not a listing', (bad) => {
     expect(() => parseFeedLine(bad)).toThrow('not a listing')
   })
 })
