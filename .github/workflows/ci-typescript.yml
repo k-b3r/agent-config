@@ -108,6 +108,7 @@ jobs:
         run: pnpm exec repo-checks all "origin/$BASE"
         env:
           BASE: ${{ github.base_ref || github.event.repository.default_branch }}
+          REPO_VISIBILITY: ${{ github.event.repository.visibility }}
           ALLOW_LARGE_DIFF: ${{ contains(github.event.pull_request.labels.*.name, 'large-diff-approved') }}
           ALLOW_CONTRACT_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'contract-change-approved') }}
           ALLOW_ADR_CHANGES: ${{ contains(github.event.pull_request.labels.*.name, 'adr-change-approved') }}
