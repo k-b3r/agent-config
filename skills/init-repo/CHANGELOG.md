@@ -5,6 +5,14 @@ A repo wired by an earlier `/init-repo` never sees a later template change: the 
 Shared configs come in through the lockfile, so run `pnpm update @k-b3r/agent-config` to pick them up.
 The PR that changes a template adds its entry here.
 
+## 2026-12-27 minimal CI on private repos (agent-config #166)
+
+- Private free-plan repos: in `ci.yml` set `jobs: static unit` and `paths-ignore` for docs; delete the `pr-review`, `auto-merge`, `pr-upkeep`, `integration` and `e2e` workflows; set `package.json` `agentConfig.ciReview: false`.
+
+## 2026-12-27 PR title format (agent-config #166)
+
+- `.github/pull_request_template.md`: update the title comment to `<area>: <what it does> (<TICKET>)`.
+
 ## 2026-12-26 low-risk PRs skip the review, unreviewed PRs are flagged
 
 - No caller file, permission, secret or input change. The reusable `pr-review.yml` creates the label `needs-agent-review` itself (optional: create it now, command in `SKILL.md` step 7).

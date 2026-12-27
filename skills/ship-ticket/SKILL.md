@@ -5,11 +5,10 @@ description: Brief for a delegated agent that takes one tracker ticket to a read
 
 # Ship Ticket
 
-Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, ticket body (or where to read it: tracker, plan row, file), file scope (paths you own), and any cross-PR notes. The repo's `CODING_STANDARDS.md` names the canonical check, the install steps and repo-specific rules; it wins over this brief.
+Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, ticket body (or where to read it: tracker, plan row, file), file scope (paths you own), approved risks, and any cross-PR notes. The repo's `CODING_STANDARDS.md` names the canonical check, the install steps and repo-specific rules; it wins over this brief.
 
 ## 1. Set up
 
-- Account: `gh api user --jq .login` must equal the repo owner (`gh repo view --json owner --jq .owner.login`, e.g. `k-b3r`). Mismatch: stop and report the hint `gh auth switch -u <owner>`. Check again before every push and PR call: the active account flips mid-session.
 - Branch `<ticket-lower>-<slug>` (e.g. `buy-42-delete-utils`). In an auto-named worktree, rename its branch to that.
 - Resuming earlier work: check out the pushed branch, don't `reset --hard` onto it.
 - Install deps for the root and every folder with its own lockfile, including ones outside the workspace (`find . -name pnpm-lock.yaml -not -path '*/node_modules/*'` or the ecosystem's equivalent; a fresh worktree has none). Generators and the pre-push check fail or silently write wrong output without them.
@@ -23,6 +22,7 @@ Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, 
 
 ## 3. Work
 
+- Work touching a risk that is not in your approved list (auth or permissions, money, user data, migration or data deletion, infra, CI or secrets): stop before making that change and report it. None listed means none approved.
 - TDD: failing test, change, green. Tests named as full sentences.
 - A hard-to-reverse or structural choice gets an ADR in `docs/adr/` in the same PR; fill `## Decisions` in the PR body with the ADR numbers or `none`.
 - Every commit leaves its targeted tests green. Refactoring and behavior changes go in separate commits.
@@ -38,8 +38,8 @@ Orchestrator side: `/dispatch-tickets`. Input from the orchestrator: ticket id, 
 
 - Subject: lowercase, imperative, no trailing period, at most 72 chars. No AI attribution.
 - After the first commit: push, then open a **draft** PR so the work survives the session.
-  - Title: `<subject> (<TICKET>)`, at most ~65 chars (merge titles add a suffix).
-  - Body: the repo's `.github/pull_request_template.md` sections, filled in (`gh pr create --body` skips the template, so copy it). `Closes <TICKET>`, or `Part of <TICKET>` when the ticket spans several PRs, goes under Intent. Verified lists commands you ran and their output, never "should work". A risk box you tick means: say so in your report, the orchestrator escalates.
+  - Title: per CODING_STANDARDS.md Version Control, at most ~65 chars (merge titles add a suffix).
+  - Body: the repo's `.github/pull_request_template.md` sections, filled in (`gh pr create --body` skips the template, so copy it). `Closes <TICKET>`, or `Part of <TICKET>` when the ticket spans several PRs, goes under Intent. Verified lists commands you ran and their output, never "should work". Tick the risk boxes that apply and name them in your report.
 - Push output is long: redirect it to a file in your scratchpad, then read the tail and grep for errors.
 - Pre-push failed: fix and push again. Never `--no-verify`. Force-push only your own branch, only `--force-with-lease`, only to fix a commit message CI rejected.
 

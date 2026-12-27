@@ -207,6 +207,15 @@ test('auditWiring flags a repo where neither AGENTS.md nor CLAUDE.md mentions th
   ])
 })
 
+test('auditWiring asks no CI review of a repo that opts out with agentConfig.ciReview false, unless it is public', () => {
+  const { '.github/workflows/pr-review.yml': _, ...repo } = wiredRepo
+  const pkg = JSON.parse(repo['package.json'])
+  repo['package.json'] = JSON.stringify({ ...pkg, agentConfig: { ...pkg.agentConfig, ciReview: false } })
+  assert.deepEqual(auditWiring(repo, 'private'), [])
+  assert.deepEqual(auditWiring(repo, null), [])
+  assert.deepEqual(auditWiring(repo, 'public'), ['Workflow: a workflow calls k-b3r/agent-config pr-review.yml'])
+})
+
 // End to end: `repo-checks audit` reads only some tracked files, so a map built by hand cannot show a file it never reads.
 function committedRepo(files) {
   const repo = mkdtempSync(join(tmpdir(), 'audit-'))
@@ -226,6 +235,20 @@ test('repo-checks audit passes a repo whose only standards pointer is in AGENTS.
   const { code, out } = repoChecksIn(committedRepo({ ...files, 'AGENTS.md': 'Standards: CODING_STANDARDS.md' }), 'audit')
   assert.equal(code, 0, out)
   assert.match(out, /every shared check is wired/)
+})
+
+test('repo-checks audit in CI reads REPO_VISIBILITY, so a public repo cannot opt out of the review without a gh token', () => {
+  const { '.github/workflows/pr-review.yml': _, ...files } = wiredRepo
+  const pkg = JSON.parse(files['package.json'])
+  files['package.json'] = JSON.stringify({ ...pkg, agentConfig: { ...pkg.agentConfig, ciReview: false } })
+  process.env.REPO_VISIBILITY = 'public'
+  try {
+    const { code, out } = repoChecksIn(committedRepo(files), 'audit')
+    assert.equal(code, 1, out)
+    assert.match(out, /pr-review\.yml/)
+  } finally {
+    delete process.env.REPO_VISIBILITY
+  }
 })
 
 test('repo-checks audit flags a repo whose AGENTS.md does not mention the standards and has no CLAUDE.md', () => {

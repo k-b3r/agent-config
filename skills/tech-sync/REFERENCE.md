@@ -23,7 +23,7 @@ fetched: <YYYY-MM-DD>
 source: <url>
 ---
 
-# <Tech Name> — <x.y.z>
+# <Tech Name>, <x.y.z>
 
 ## Released
 <date>
@@ -46,7 +46,7 @@ npm install <package>@<version>
 
 ## Cache rule
 
-If `.claude/tech-sync/<tech>.md` exists and `fetched` date is within 7 days — skip web search, read from file instead.
+If `.claude/tech-sync/<tech>.md` exists and `fetched` date is within 7 days, skip web search, read from file instead.
 
 ## Slug naming
 

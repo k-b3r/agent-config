@@ -713,7 +713,8 @@ const REQUIRED_SCRIPTS = ['check', 'lint', 'typecheck', 'test', 'format:check', 
 
 // repo: tracked path -> text ('' when the content isn't needed). Each finding names
 // the CODING_STANDARDS.md section whose `tool` rule the missing piece enforces.
-export function auditWiring(repo) {
+// visibility: 'public', 'private' or null when unknown. A public repo cannot opt out of the CI review.
+export function auditWiring(repo, visibility = null) {
   const paths = Object.keys(repo)
   const text = (path) => repo[path] ?? ''
   const has = (path) => path in repo
@@ -729,6 +730,7 @@ export function auditWiring(repo) {
   const agentConfig = pkg.agentConfig ?? {}
   const trackedEnv = paths.filter((path) => /(^|\/)\.env(\.[^/]+)?$/.test(path) && !path.endsWith('.example'))
   const adrEnabled = agentConfig.adr !== false
+  const ciReviewWanted = agentConfig.ciReview !== false || visibility === 'public'
   const hasAdr = paths.some((path) => /^docs\/adr\/\d{4}-[^/]+\.md$/.test(path)) && has('docs/adr/README.md')
   const adrFinding = adrEnabled
     ? 'Architecture: add an ADR (docs/adr/NNNN-*.md) and docs/adr/README.md, or set package.json agentConfig.adr to false in a work repo'
@@ -776,7 +778,7 @@ export function auditWiring(repo) {
       workflows.some((wf) => wf.includes('k-b3r/agent-config/.github/workflows/ci-typescript.yml')),
       'Workflow: a CI workflow calls k-b3r/agent-config ci-typescript.yml',
     ],
-    [Boolean(reviewCaller), 'Workflow: a workflow calls k-b3r/agent-config pr-review.yml'],
+    [Boolean(reviewCaller) || !ciReviewWanted, 'Workflow: a workflow calls k-b3r/agent-config pr-review.yml'],
     [
       !reviewCaller || reviewCaller.includes('issue_comment'),
       'Workflow: pr-review caller triggers on issue_comment (for /approve)',
@@ -969,8 +971,9 @@ const COMMANDS = {
     const repo = Object.fromEntries(
       trackedAt('HEAD').map((path) => [path, WANTED.test(path) ? readFileSync(path, 'utf8') : '']),
     )
-    const code = report('audit', auditWiring(repo), 'every shared check is wired')
-    const warning = protectionWarning(...readProtection())
+    const protection = readProtection()
+    const code = report('audit', auditWiring(repo, process.env.REPO_VISIBILITY || protection[0]), 'every shared check is wired')
+    const warning = protectionWarning(...protection)
     if (warning) console.error(`warning: ${warning}`)
     return code
   },

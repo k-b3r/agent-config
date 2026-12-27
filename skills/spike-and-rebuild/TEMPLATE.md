@@ -25,10 +25,10 @@
 
 ## Before
 <added in phase 4: approved preparatory refactors, in order; behavior-preserving>
-- `src/domains/x/listings.ts`: split query builder out of the upsert
+- `src/modules/x/store.ts`: split query builder out of the upsert
 
 ## Touch points
-- `src/domains/x/comps.ts`: new comps query
+- `src/modules/x/domain/comps.ts`: new comps query
 - `db/schema.sql`: comps index
 - `src/workers/comps/`: new worker folder
 ```

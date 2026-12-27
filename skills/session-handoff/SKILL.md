@@ -44,7 +44,7 @@ Local handoff, in `.git/info/exclude`; do not commit. Last updated: <YYYY-MM-DD>
 
 ## 2. Open the next session (Herdr)
 
-The agent is pi (`--kind pi`). Use another kind only if the user names it, even when the next steps involve LabX Linear: the pi session opens its own Claude pane for that (`labx-linear` skill).
+The agent is pi (`--kind pi`). Use another kind only if the user names it, even when the next steps need Claude Code: the pi session opens its own Claude pane for that.
 
 `test "${HERDR_ENV:-}" = 1` fails: skip to step 3's fallback.
 

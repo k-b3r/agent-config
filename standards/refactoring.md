@@ -15,7 +15,7 @@ Moving logic out of a worker into a domain module, tests green after each step:
 ## Separate refactoring commits from behavior changes
 
 ```
-refactor price parsing into domains/pricing      # no behavior change, reviewable as a move
+refactor price parsing into pricing/domain    # no behavior change, reviewable as a move
 treat "negotiable" as no price instead of 0      # behavior change, has its own test
 ```
 

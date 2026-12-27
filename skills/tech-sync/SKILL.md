@@ -20,13 +20,13 @@ Examples:
 
 ## Workflow
 
-1. Check if `.claude/tech-sync/<tech>.md` exists — if fresh (under 7 days), use cached
+1. Check if `.claude/tech-sync/<tech>.md` exists, if fresh (under 7 days), use cached
 2. Search web for: latest stable version, changelog, breaking changes, migration notes
 3. Write result to `.claude/tech-sync/<tech>.md`
 4. Print summary to user
 
 ## Output location
 
-`.claude/tech-sync/<tech>.md` — local to current project, ignored by other projects.
+`.claude/tech-sync/<tech>.md`, local to current project, ignored by other projects.
 
 See [REFERENCE.md](REFERENCE.md) for search strategy and file format.
