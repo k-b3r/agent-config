@@ -156,10 +156,12 @@ export function tickedRisks(body) {
 
 // The "How to revert" section of the PR body: 'filled' when it holds words beyond the template's own prompt.
 export function revertState(body) {
-  const part = (body ?? '').split(/^## /m).find((p) => /^How to revert\b/i.test(p))
+  const part = (body ?? '').replace(/\r\n?/g, '\n').split(/^## /m).find((p) => /^How to revert\b/i.test(p))
   if (part === undefined) return 'missing'
-  const text = part.replace(/^How to revert[^\n]*\n/i, '').replace(/<!--[\s\S]*?-->/g, '').trim()
-  return text && !/^(Per ticked box:|n\/a|none|tbd|todo|-)/i.test(text) ? 'filled' : 'empty'
+  const text = part.replace(/^How to revert[^\n]*(\n|$)/i, '').replace(/<!--[\s\S]*?-->/g, '').trim()
+  const placeholder = /^(?:[-*]\s+)?(?:none|n\/a|tbd|todo|-|\*)\.?$/i
+  const emptyBox = /^[-*]\s*\[ \]\.?$/
+  return !text || /^Per ticked box:[^\n]*$/i.test(text) || placeholder.test(text) || emptyBox.test(text) ? 'empty' : 'filled'
 }
 
 // The proof section of the PR body: 'missing' (no section), 'empty' (nothing, "not run", or the template's
