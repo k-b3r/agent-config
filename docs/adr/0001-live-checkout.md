@@ -13,7 +13,7 @@ Rules, skills and guards must reach every agent session on every device without 
 
 ## Alternatives
 
-Copying files at install time: not recorded why it was rejected. Copies drift, which is the reason shared configs are a package.
+Copying files at install time: the reason for rejecting it is not recorded.
 
 ## Consequences
 
