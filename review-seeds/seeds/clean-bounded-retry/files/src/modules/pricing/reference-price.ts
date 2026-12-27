@@ -12,6 +12,8 @@ export class ReferenceApiError extends Error {
 }
 
 export interface ReferenceDeps {
+  // Resolves null when the API does not know the name (not retried). Rejects with a ReferenceApiError for a 401 or 403
+  // and for a 429 that says the quota is used up (quotaExhausted true); any other rejection is retried as transient.
   fetchPrice(name: string): Promise<number | null>
   delay: DelayFn
   logger: Logger
