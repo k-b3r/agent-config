@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fallbackDecision, pickReviewer, reviewOutcome } from './review-route.mjs'
 
@@ -108,4 +109,15 @@ test('reviewOutcome needs no run for a reused review or tier none, and names a w
   assert.equal(reviewOutcome({ tier: '', unchanged: true }).state, 'done')
   assert.equal(reviewOutcome({ tier: 'none', runs: [idle, idle] }).state, 'none')
   assert.equal(reviewOutcome({ tier: '', waived: true, runs: [idle, idle] }).state, 'waived')
+})
+
+// Confirmed live 2026-12-27 (scratch run 52072891657): in `continue-on-error` of a composite `uses:` step,
+// `steps.` names the action's own inner steps, so `steps.route.outputs.can_fallback` was empty, the failed
+// Claude step failed the job and the DeepSeek steps (implicit success()) were skipped.
+test('pr-review never reads the steps context in continue-on-error of an action step, so a failed Claude review reaches the fallback', () => {
+  const workflow = readFileSync(new URL('../.github/workflows/pr-review.yml', import.meta.url), 'utf8')
+  const steps = workflow.split(/\n(?= {6}- )/).filter((step) => /^ +(- )?uses: /m.test(step))
+  const claude = steps.find((step) => /^ +id: claude$/m.test(step))
+  assert.match(claude, /^ {8}continue-on-error: true$/m)
+  for (const step of steps) assert.doesNotMatch(step, /^ +continue-on-error:.*steps\./m)
 })

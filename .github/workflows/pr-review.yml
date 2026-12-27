@@ -371,9 +371,11 @@ jobs:
       - uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8 # v1.0.275
         id: claude
         if: steps.diff.outputs.unchanged != 'true' && steps.route.outputs.primary == 'claude'
-        # A claude-tier PR that can fall back must get to the decision step below; every other
-        # Claude failure still fails the job there ("Fail when no review completed").
-        continue-on-error: ${{ steps.route.outputs.can_fallback == 'true' }}
+        # Keeps the job successful so the fallback steps below can run; a Claude failure that no fallback
+        # completes fails the job in "Fail when no review completed". A constant on purpose: here, on a
+        # composite action, `steps.` names the action's own inner steps. Confirmed live 2026-12-27 (scratch
+        # run 52072891657; before it, run 51938261004 never started the fallback).
+        continue-on-error: true
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # A pr-upkeep push that does need a review (merge conflicts resolved,
@@ -493,8 +495,8 @@ jobs:
           fi
           exit 1
 
-      # Claude's failure was hidden (continue-on-error) so the fallback could run: if no
-      # DeepSeek rerun finished the review, the job fails as it did before.
+      # Claude's failure was hidden (continue-on-error): unless a DeepSeek rerun finished the
+      # review, the job fails here.
       - name: Fail when no review completed
         if: always() && steps.claude.outcome == 'failure' && steps.deepseek.outcome != 'success'
         run: |
