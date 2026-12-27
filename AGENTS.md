@@ -30,6 +30,10 @@ Source of truth for Claude Code and pi. `install.sh` links this file to `~/.clau
 Pi does not expand `@` imports; its `standards-loader` extension adds the standards and `TOOLS.md` at session start inside a git repo. Claude Code expands the imports.
 @CODING_STANDARDS.md
 
+## New agent sessions (Herdr)
+- Always pi: `herdr agent start <name> --kind pi ...`, or `pi "<prompt>"` outside Herdr. Handoffs and resumes too, even when the next steps touch LabX Linear: that pi session opens its own Claude pane for the ticket work (below).
+- Claude Code is a helper pane, never the main session: LabX Linear (below).
+
 ## LabX Linear
 - When the cwd is a `labx*` / `lx-*` repo (under `~/Develop/odi/`) and you need a Linear ticket (`CRM-*`, `LX360-*`), read the `labx-linear` skill first. pi's Linear MCP cannot see the LabX workspace; fetch through Claude Code in a Herdr pane.
 
