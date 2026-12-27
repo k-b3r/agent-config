@@ -503,6 +503,47 @@ test('revertState tells a missing, untouched and filled How to revert section ap
   assert.equal(revertState('## How to revert\n\nRevert the merge commit; no data is changed.\n'), 'filled')
 })
 
+test('a filled How to revert section written as a bullet is filled, a lone dash is empty', () => {
+  assert.equal(revertState('## How to revert\n\n- Infra: revert the commit\n'), 'filled')
+  assert.equal(revertState('## How to revert\n\n-\n'), 'empty')
+})
+
+test('revertState treats placeholders, guidance and an empty checkbox as empty', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  for (const text of ['', '<!-- fill me in -->', 'none', 'N/A', 'TBD', 'todo', '- none', '* n/a', '- tbd.', 'todo.', '-', '*', '- [ ]', 'Per ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.']) {
+    assert.equal(revertState(section(text)), 'empty', JSON.stringify(text))
+  }
+})
+
+test('revertState treats any other text as filled, including guidance with a plan under it', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  for (const text of ['- Infra: revert the commit', '* revert the merge commit', 'None needed beyond reverting the commit', 'Todo list table is recreated by the migration', 'Per ticked box: what can go wrong and how to roll back.\n\n- Infra: revert the commit']) {
+    assert.equal(revertState(section(text)), 'filled', JSON.stringify(text))
+  }
+})
+
+test('revertState reads the section line by line: guidance or placeholder lines alone are empty', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  const guidance = 'Per ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.'
+  assert.equal(revertState(section(`${guidance}\n\nnone`)), 'empty')
+  assert.equal(revertState(section(`${guidance}\n\n-`)), 'empty')
+  assert.equal(revertState(section('- none\n- n/a')), 'empty')
+  assert.equal(revertState(section(`${guidance}\n\n- [ ]`)), 'empty')
+})
+
+test('revertState keeps a real plan or a guidance-like line as filled', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  const guidance = 'Per ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.'
+  assert.equal(revertState(section('Per ticked box: revert the commit')), 'filled')
+  assert.equal(revertState(section(`${guidance}\n\n- Infra: revert the commit`)), 'filled')
+})
+
+test('revertState handles CRLF bodies as GitHub sends them', () => {
+  assert.equal(revertState('## Intent\r\n\r\nx\r\n\r\n## How to revert\r\n\r\n- Infra: revert the commit\r\n'), 'filled')
+  assert.equal(revertState('## How to revert\r\n\r\n- [ ]\r\n'), 'empty')
+  assert.equal(revertState('## How to revert\r\n\r\nPer ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.\r\n'), 'empty')
+})
+
 test('a ticked risk box with no revert plan loses 10 points on top of the box', () => {
   const ticked = { ...clean, risks: ['Touches infra, CI or secrets'] }
   const bare = scoreEvidence({ ...ticked, revert: 'empty' })
