@@ -31,11 +31,8 @@ Pi does not expand `@` imports; its `standards-loader` extension adds the standa
 @CODING_STANDARDS.md
 
 ## New agent sessions (Herdr)
-- Always pi: `herdr agent start <name> --kind pi ...`, or `pi "<prompt>"` outside Herdr. Handoffs and resumes too, even when the next steps touch LabX Linear: that pi session opens its own Claude pane for the ticket work (below).
-- Claude Code is a helper pane, never the main session: LabX Linear (below).
-
-## LabX Linear
-- In a `labx*` / `lx-*` repo (under `~/Develop/odi/`) every Linear read or write (`CRM-*`, `LX360-*`, `LAB5-*`, any other key) goes through Claude Code in a Herdr pane: read the `labx-linear` skill first. Never use pi's Linear tools there: they see only the Buy and Sell workspace, so reads return "not found" and writes land on the wrong board.
+- Always pi: `herdr agent start <name> --kind pi ...`, or `pi "<prompt>"` outside Herdr. Handoffs and resumes too, even when the next steps need Claude Code: that pi session opens its own Claude pane.
+- Claude Code is a helper pane, never the main session.
 
 ## Git identity and account
 - The folder a repo lives in decides identity: machine-local git config sets name, email and `gh.account`, and `gh` picks the matching token by itself. Never `gh auth switch`, never set `user.name` / `user.email` (global, repo-local or `-c`), never set `GH_TOKEN` to pick an account.
