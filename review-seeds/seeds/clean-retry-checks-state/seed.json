@@ -1,11 +1,11 @@
 {
   "name": "clean-retry-checks-state",
-  "rule": "clean control: retry gets a per-attempt id and only moves a job that is still running",
+  "rule": "clean control: retry gets a per-attempt id and never moves a cancelled job",
   "covers": null,
   "expect": {
     "blocking": false,
     "needsHuman": false
   },
-  "message": "retry failed sync jobs through the queue",
-  "body": "A sync job that throws is queued again only if it is still running; a cancelled job stays cancelled. Each retry is added under its own id (job id plus attempt) so the queue never drops it as a duplicate. The move from running to queued is one conditional write, and a queue that refuses the add marks the job failed."
+  "message": "add retry for failed price sync jobs",
+  "body": "A price sync job that throws is queued again unless it was cancelled or has failed; a cancelled job stays cancelled. Each retry is added under its own id (job id plus attempt) so the queue never drops it as a duplicate. The state move is one conditional write; a crash after it is repaired when the queue delivers the job again, and a refused add marks the job failed. It lives in the pricing module, which owns the price sync. Not called yet: the sync worker uses it in a follow-up ticket."
 }
