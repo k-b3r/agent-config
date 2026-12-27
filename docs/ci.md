@@ -14,6 +14,13 @@ A review counts only on evidence: a reviewer step that succeeded and left a tran
 
 `human-approved` given after the head was pushed (the first run of the current head, draft pushes included) waives the label, a failed or skipped review and `needs-human`: `/approve` adds it and re-runs the failed runs, which then skip the review. Carried to a later head with the same PR diff it waives only `needs-human`. Otherwise it is dropped on the next review run, and unreadable counts as otherwise (`pr-automation approval`).
 
+When a review fails and the log does not say why, read the transcript artifact (kept 7 days). Its last `result` holds the error text, e.g. a revoked token:
+
+```bash
+gh run download <run-id> -n agent-review-transcript -D /tmp/review   # DeepSeek: agent-review-transcript-deepseek
+jq '[.[] | select(.type == "result")] | last | {is_error, api_error_status, result}' /tmp/review/*.json
+```
+
 ## Merge and upkeep
 
 `auto-merge.yml` merges PRs labelled `automerge` once green and current; `pr-upkeep.yml` regenerates generated files on PRs and merges main into PRs that fall behind (both push with a GitHub App token, setup in `/init-repo`).
