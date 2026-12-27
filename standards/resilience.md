@@ -31,10 +31,11 @@ async function classifyWithRetry(batch: Item[]): Promise<Result[]> {
 ## Fatal vs transient
 
 ```ts
-class QuotaExhaustedError extends Error {} // 429 quota: retrying burns time, stop the run
+class QuotaExhaustedError extends Error {} // daily or monthly quota spent: retrying burns time, stop the run
 
-if (res.status === 429) throw new QuotaExhaustedError(provider)
-if (!res.ok) throw new Error(`${provider} ${res.status}`) // anything else is transient: retried
+// A 429 alone is often a short rate limit. Fatal only when the provider says the quota is used up (here an error code).
+if (res.status === 429 && (await res.json().catch(() => null))?.error?.code === 'insufficient_quota') throw new QuotaExhaustedError(provider)
+if (!res.ok) throw new Error(`${provider} ${res.status}`) // anything else, rate-limit 429s included, is transient: retried
 ```
 
 ## Never lose data silently
