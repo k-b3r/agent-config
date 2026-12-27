@@ -400,7 +400,7 @@ jobs:
           EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
         run: |
           out=$(node .agent-config/scripts/review-route.mjs fallback "$EXECUTION_FILE")
-          echo "$out" >> "$GITHUB_OUTPUT"
+          echo "$out" | tee -a "$GITHUB_OUTPUT"
           echo "agent review: Claude failed (${out##*reason=})" >> "$GITHUB_STEP_SUMMARY"
       - name: Mark the fallback review
         if: steps.fallback.outputs.run == 'true'
