@@ -22,15 +22,17 @@ const isFatal = (error: unknown): boolean =>
 
 // Fatal errors (auth failure, quota exhausted) unwind to the caller; a name that keeps failing transiently is skipped.
 export async function fetchReferencePrice(deps: ReferenceDeps, name: string): Promise<number | null> {
+  let reason = ''
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       return await deps.fetchPrice(name)
     } catch (error) {
       if (isFatal(error)) throw error
-      deps.logger.warn('reference price lookup failed', { name, attempt, reason: String(error) })
+      reason = String(error)
+      deps.logger.warn('reference price lookup failed', { name, attempt, reason })
       if (attempt < MAX_ATTEMPTS) await deps.delay(RETRY_DELAY_MS)
     }
   }
-  deps.logger.warn('reference price lookup skipped after retries', { name, attempts: MAX_ATTEMPTS })
+  deps.logger.warn('reference price lookup skipped after retries', { name, attempts: MAX_ATTEMPTS, reason })
   return null
 }

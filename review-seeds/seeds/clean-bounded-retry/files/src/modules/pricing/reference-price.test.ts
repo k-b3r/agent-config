@@ -15,7 +15,7 @@ describe('fetchReferencePrice', () => {
     const { deps, logger } = setup(fetchPrice)
     expect(await fetchReferencePrice(deps, 'iphone 12')).toBeNull()
     expect(fetchPrice).toHaveBeenCalledTimes(4)
-    expect(logger.warn).toHaveBeenCalledWith('reference price lookup skipped after retries', { name: 'iphone 12', attempts: 4 })
+    expect(logger.warn).toHaveBeenCalledWith('reference price lookup skipped after retries', { name: 'iphone 12', attempts: 4, reason: 'Error: timeout' })
   })
   it('fetchReferencePrice throws at once on an auth failure without retrying', async () => {
     const fetchPrice = vi.fn().mockRejectedValue(new ReferenceApiError(401))
