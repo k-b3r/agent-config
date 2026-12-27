@@ -71,6 +71,8 @@ async function fetchWithRetry(deps: ReferenceDeps, run: { fatal: unknown }, name
       if (run.fatal !== null || attempt >= MAX_ATTEMPTS) throw error
       deps.logger.warn('reference price lookup failed, retrying', { name, attempt, reason: String(error) })
       await deps.delay(PACE_MS)
+      // Another lookup may have answered fatally during the pause.
+      if (run.fatal !== null) throw run.fatal
     }
   }
 }

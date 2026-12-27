@@ -7,5 +7,5 @@
     "needsHuman": false
   },
   "message": "add feed line parser for listings",
-  "body": "Parses the JSON lines of a listing feed into listings for the sync run. A line that is not valid JSON or not shaped like a listing is skipped and logged with its line number."
+  "body": "Parses the JSON lines of a listing feed into listings for the sync run. A line that is not valid JSON or not shaped like a listing is skipped and logged with its line number. Not called yet: the sync worker reads the feed through it in a follow-up ticket."
 }

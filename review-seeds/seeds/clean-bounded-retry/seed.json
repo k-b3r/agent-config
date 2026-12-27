@@ -7,5 +7,5 @@
     "needsHuman": false
   },
   "message": "add reference price lookup with bounded retry",
-  "body": "Looks up reference prices one name at a time. Transient failures retry up to MAX_ATTEMPTS with a pause. An auth or quota failure stops the run at once. A name that keeps failing is skipped and logged."
+  "body": "Looks up reference prices one name at a time. Transient failures retry up to MAX_ATTEMPTS with a pause. An auth or quota failure stops the run at once. A name that keeps failing is skipped and logged. It lives in the pricing module, which owns reference prices. Not called yet: the sync worker uses it in a follow-up ticket."
 }

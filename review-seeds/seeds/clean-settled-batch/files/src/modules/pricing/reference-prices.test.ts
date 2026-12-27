@@ -101,6 +101,15 @@ describe('fetchReferencePrices', () => {
     await expect(fetchReferencePrices(deps, ['quota', 'a', 'b'])).rejects.toThrow('reference api answered 429')
     expect(fetchPrice).toHaveBeenCalledTimes(3)
   })
+  it('fetchReferencePrices does not retry a paused lookup after a later one in the batch answers fatally', async () => {
+    const fetchPrice = vi.fn(async (name: string) => {
+      if (name === 'quota') throw new ReferenceApiError(429, true)
+      throw new Error('timeout')
+    })
+    const { deps } = setup(fetchPrice)
+    await expect(fetchReferencePrices(deps, ['a', 'b', 'quota'])).rejects.toThrow('reference api answered 429')
+    expect(fetchPrice).toHaveBeenCalledTimes(3)
+  })
   it('fetchReferencePrices does not start the next batch after a fatal answer', async () => {
     const fetchPrice = vi.fn(async (name: string) => {
       if (name === 'a') throw new ReferenceApiError(403)
