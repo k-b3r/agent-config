@@ -522,6 +522,22 @@ test('revertState treats any other text as filled, including guidance with a pla
   }
 })
 
+test('revertState reads the section line by line: guidance or placeholder lines alone are empty', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  const guidance = 'Per ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.'
+  assert.equal(revertState(section(`${guidance}\n\nnone`)), 'empty')
+  assert.equal(revertState(section(`${guidance}\n\n-`)), 'empty')
+  assert.equal(revertState(section('- none\n- n/a')), 'empty')
+  assert.equal(revertState(section(`${guidance}\n\n- [ ]`)), 'empty')
+})
+
+test('revertState keeps a real plan or a guidance-like line as filled', () => {
+  const section = (text) => `## How to revert\n\n${text}\n`
+  const guidance = 'Per ticked box: what can go wrong and how to roll back. Skip when nothing is ticked.'
+  assert.equal(revertState(section('Per ticked box: revert the commit')), 'filled')
+  assert.equal(revertState(section(`${guidance}\n\n- Infra: revert the commit`)), 'filled')
+})
+
 test('revertState handles CRLF bodies as GitHub sends them', () => {
   assert.equal(revertState('## Intent\r\n\r\nx\r\n\r\n## How to revert\r\n\r\n- Infra: revert the commit\r\n'), 'filled')
   assert.equal(revertState('## How to revert\r\n\r\n- [ ]\r\n'), 'empty')
