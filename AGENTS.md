@@ -37,13 +37,10 @@ Pi does not expand `@` imports; its `standards-loader` extension adds the standa
 ## LabX Linear
 - In a `labx*` / `lx-*` repo (under `~/Develop/odi/`) every Linear read or write (`CRM-*`, `LX360-*`, `LAB5-*`, any other key) goes through Claude Code in a Herdr pane: read the `labx-linear` skill first. Never use pi's Linear tools there: they see only the Buy and Sell workspace, so reads return "not found" and writes land on the wrong board.
 
-## Git identity for personal projects
-- Personal projects use ONLY GitHub account `k-b3r`, git author name `k-b3r`, email `dev.kimbermudez@gmail.com`. Never `kimbermudez` as a name, and no other account or email. Applies to steward instances (`GIT_USER_NAME`), clones, commits and PRs.
-- The user also works on the `kimbermudez` account in other terminals, so the `gh` active account can flip under you. In any repo outside `labx*` / `lx-*`, never rely on the active account: prefix `gh` with `GH_TOKEN=$(gh auth token --user k-b3r)` (and do not `gh auth switch`, it changes the other terminals too).
-
-## Git identity for LabX work (`labx*` / `lx-*` repos under `~/Develop/odi/`)
-- Use ONLY GitHub account `kimbermudez` for every `gh` and git action in these repos. It is the only account for labx* directories. Commit identity: `kimbermudez <kbermudez@labxchange360.com>`. The repo-local git identity is often the placeholder `t <t@t>`: pass `-c user.name=kimbermudez -c user.email=kbermudez@labxchange360.com` on commits.
-- The `gh` active account can flip to `k-b3r` between sessions, and then org repo calls fail with "Could not resolve to a Repository". Before any `gh` call, check `gh auth status`; if `k-b3r` is active, run `gh auth switch --user kimbermudez` (or use `GH_TOKEN=$(gh auth token --user kimbermudez)` per command). Tell sub-agents the same.
+## Git identity and account
+- The folder a repo lives in decides identity: machine-local git config sets name, email and `gh.account`, and `gh` picks the matching token by itself. Never `gh auth switch`, never set `user.name` / `user.email` (global, repo-local or `-c`), never set `GH_TOKEN` to pick an account.
+- `gh` refuses to run where no `gh.account` is set: stop and tell the user. Run it from inside the repo.
+- A repo is a work repo when `git config agent.work` prints `true`; otherwise it is personal. Client-specific rules (trackers, accounts) live in local `AGENTS.md` / `CLAUDE.md` files above the repos, never in this public repo.
 
 ## Repo visibility (personal projects)
 - Create new personal repos as PUBLIC (GitHub Actions on standard runners is free there; private repos draw from a $12/month allowance and CI is blocked when it runs out). Never put secrets, tokens, or private data in them; check before the first push. Scratch and probe repos too, unless they hold something sensitive.
