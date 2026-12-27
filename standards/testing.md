@@ -31,7 +31,7 @@ A fixture built from a copied example key, or from the ticket you are shipping, 
 
 Don't:
 ```ts
-it('parseTicketKey drops a link copied from https://linear.app/labx/issue/BUY-421/stock-count', () => {
+it('parseTicketKey drops a link copied from https://linear.app/acme/issue/BUY-421/stock-count', () => {
   expect(parseTicketKey('BUY-421')).toBe('BUY-421')
 })
 ```
