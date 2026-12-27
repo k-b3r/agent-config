@@ -14,7 +14,7 @@ hooks/guard.mjs      -> ~/.claude/hooks/agent-config-guard.mjs (PreToolUse; inst
 pi/extensions/*.js   -> ~/.pi/agent/extensions/ (agent-guard.js: the same rules on pi's tool_call, AGENT_GUARD=off disables; standards-loader.js: adds CODING_STANDARDS.md and TOOLS.md to every run inside a git repo, PI_STANDARDS=off disables)
 configs/             -> shared lint/boundary configs, installed into each repo as a git dependency
 scripts/             -> the bins in package.json (repo-checks, pr-automation, ...); pi-sync.mjs -> ~/.local/bin/pi-sync
-docs/                -> reference: shared configs, agent review, CI workflows, pi-sync
+docs/                -> reference: shared configs, agent review, CI workflows, pi-sync; docs/adr/ records the hard-to-reverse decisions
 ```
 
 ## Companion repo
