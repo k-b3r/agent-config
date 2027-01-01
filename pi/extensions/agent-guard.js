@@ -45,9 +45,9 @@ const readIfExists = (path) => {
   }
 }
 
-const currentBranch = (cwd) => {
+export const currentBranch = (cwd) => {
   try {
-    return execFileSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8' }).trim()
+    return execFileSync('git', ['-C', cwd, 'rev-parse', '--abbrev-ref', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   } catch {
     return ''
   }
