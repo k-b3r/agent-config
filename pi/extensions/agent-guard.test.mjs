@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import * as rules from '../../hooks/guard.mjs'
 import agentGuard, { guardToolCall } from './agent-guard.js'
@@ -73,4 +77,15 @@ test('AGENT_GUARD=off registers nothing', () => {
   } finally {
     delete process.env.AGENT_GUARD
   }
+})
+
+test('branch lookup outside a repo prints nothing on the terminal', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'no-repo-'))
+  const script = `import { currentBranch } from ${JSON.stringify(new URL('./agent-guard.js', import.meta.url).href)}
+process.stdout.write(JSON.stringify(currentBranch(${JSON.stringify(dir)})))`
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env })
+  rmSync(dir, { recursive: true, force: true })
+  assert.equal(run.stdout, '""')
+  assert.equal(run.stderr, '')
 })
